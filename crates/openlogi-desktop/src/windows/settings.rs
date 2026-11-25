@@ -167,6 +167,9 @@ pub struct SettingsView {
     /// rules through pkexec.
     #[cfg(target_os = "linux")]
     input_access_grant: permissions::InputAccessGrant,
+    /// In-flight or completed Windows Bluetooth A2DP driver install/uninstall
+    /// operation, surfaced in Settings -> Bluetooth Audio.
+    bt_driver_op: bluetooth::BtDriverOp,
     /// Drives the debug live event monitor: polls the agent on a timer while the
     /// Settings window is open. Dropping it with the view stops polling, which
     /// lets the agent's idle janitor turn monitoring back off.
@@ -292,6 +295,7 @@ impl SettingsView {
             registration_status: crate::platform::registration::status(),
             #[cfg(target_os = "linux")]
             input_access_grant: permissions::InputAccessGrant::default(),
+            bt_driver_op: bluetooth::BtDriverOp::default(),
             #[cfg(all(target_os = "macos", debug_assertions))]
             _monitor_task: monitor_task,
         }

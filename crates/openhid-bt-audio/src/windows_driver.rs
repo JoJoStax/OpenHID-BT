@@ -150,6 +150,72 @@ pub fn check_driver_status() -> WindowsDriverInfo {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn run_elevated_powershell(
+    action: &str,
+    script: &std::path::Path,
+    version: Option<&str>,
+    log_path: Option<PathBuf>,
+) -> Result<(), WindowsDriverError> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let mut cmd = std::process::Command::new("powershell");
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.env("OPENHID_DRIVER_SCRIPT", script);
+
+    let ps_command = if let Some(ver) = version {
+        cmd.env("OPENHID_DRIVER_VERSION", ver);
+        "$script = $env:OPENHID_DRIVER_SCRIPT; $ver = $env:OPENHID_DRIVER_VERSION; \
+         $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', \"`\"$script`\"\", '-Version', \"`\"$ver`\"\"); \
+         $p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList $argList; \
+         exit $p.ExitCode"
+    } else {
+        "$script = $env:OPENHID_DRIVER_SCRIPT; \
+         $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', \"`\"$script`\"\"); \
+         $p = Start-Process powershell -Verb RunAs -WindowStyle Hidden -PassThru -Wait -ArgumentList $argList; \
+         exit $p.ExitCode"
+    };
+
+    let output = cmd
+        .args([
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            ps_command,
+        ])
+        .output()
+        .map_err(|e| WindowsDriverError::LaunchFailed(e.to_string()))?;
+
+    if output.status.success() {
+        return Ok(());
+    }
+
+    let mut details = vec![format!("{action} exited with {}", output.status)];
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if !stderr.is_empty() {
+        details.push(format!("stderr: {stderr}"));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !stdout.is_empty() {
+        details.push(format!("stdout: {stdout}"));
+    }
+    if let Some(path) = log_path
+        && let Ok(log) = std::fs::read_to_string(&path)
+    {
+        let trimmed = log.trim();
+        if !trimmed.is_empty() {
+            details.push(format!("log ({}):\n{trimmed}", path.display()));
+        }
+    }
+
+    Err(WindowsDriverError::LaunchFailed(details.join("\n")))
+}
+
 /// Install or update the Windows A2DP Codec Driver (elevated via UAC).
 pub fn install_or_update_driver() -> Result<(), WindowsDriverError> {
     #[cfg(not(target_os = "windows"))]
@@ -166,30 +232,8 @@ pub fn install_or_update_driver() -> Result<(), WindowsDriverError> {
                 script.display().to_string(),
             ));
         }
-
-        let status = std::process::Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                &format!(
-                    "$p = Start-Process powershell -Verb RunAs -PassThru -Wait -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \"{}\" -Version \"{}\"'; exit $p.ExitCode",
-                    script.display(),
-                    BUNDLED_DRIVER_VERSION
-                ),
-            ])
-            .status()
-            .map_err(|e| WindowsDriverError::LaunchFailed(e.to_string()))?;
-
-        if !status.success() {
-            return Err(WindowsDriverError::LaunchFailed(format!(
-                "installer exited with {status}"
-            )));
-        }
-        Ok(())
+        let log_path = driver_install_dir().map(|d| d.join("install.log"));
+        run_elevated_powershell("installer", &script, Some(BUNDLED_DRIVER_VERSION), log_path)
     }
 }
 
@@ -209,28 +253,8 @@ pub fn uninstall_driver() -> Result<(), WindowsDriverError> {
                 script.display().to_string(),
             ));
         }
-
-        let status = std::process::Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                &format!(
-                    "$p = Start-Process powershell -Verb RunAs -PassThru -Wait -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \"{}\"'; exit $p.ExitCode",
-                    script.display()
-                ),
-            ])
-            .status()
-            .map_err(|e| WindowsDriverError::LaunchFailed(e.to_string()))?;
-
-        if !status.success() {
-            return Err(WindowsDriverError::LaunchFailed(format!(
-                "uninstaller exited with {status}"
-            )));
-        }
-        Ok(())
+        let log_path =
+            driver_install_dir().and_then(|d| d.parent().map(|p| p.join("bth-a2dp-uninstall.log")));
+        run_elevated_powershell("uninstaller", &script, None, log_path)
     }
 }
