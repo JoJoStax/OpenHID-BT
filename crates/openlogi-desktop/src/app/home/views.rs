@@ -282,6 +282,7 @@ fn device_card_element(
         glow,
         light_enabled,
         light_settings,
+        state.audio_state_for(&record.device_key()).a2dp_codec,
         pal,
     );
     device_entry_interaction(card, record, connectivity, active, enabled, view, pal)

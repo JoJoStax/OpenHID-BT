@@ -655,6 +655,10 @@ pub struct Orchestrator {
     observable: Arc<ObservableState>,
     /// Which devices' low batteries have been announced.
     low_battery: LowBatteryWatch,
+    /// Standalone Bluetooth devices whose online connection notice has already
+    /// been posted (cleared when the device disconnects so reconnects announce
+    /// again).
+    announced_bt_devices: std::collections::HashSet<String>,
 }
 
 /// See [`Orchestrator::inventory`] (the field) — the agent-side superset of
@@ -859,6 +863,7 @@ impl Orchestrator {
             shared,
             observable,
             low_battery: LowBatteryWatch::default(),
+            announced_bt_devices: std::collections::HashSet::new(),
         };
         orch.rebuild();
         orch.observable
@@ -1438,7 +1443,10 @@ impl Orchestrator {
         if !dev.online {
             return None;
         }
-        if matches!(dev.kind, DeviceKind::Headset | DeviceKind::Camera | DeviceKind::Light) {
+        if matches!(
+            dev.kind,
+            DeviceKind::Headset | DeviceKind::Camera | DeviceKind::Light
+        ) {
             return None;
         }
         let route = dev.route.clone()?;
@@ -1523,6 +1531,7 @@ impl Orchestrator {
             self.sync_disabled_keys_policy(dev);
         }
         self.announce_low_batteries(&devices);
+        self.announce_bluetooth_connections(standalone);
         // Before any cookie plan below: a keyboard that goes to sleep or
         // leaves later keeps its byte for the clears and links that name it.
         self.follower_cookies().remember_leads(&devices);
@@ -1681,13 +1690,68 @@ impl Orchestrator {
                 .config
                 .device_custom_name(&device.config_key)
                 .map(str::to_owned)
-                .or_else(|| device.codename.as_deref().map(prettify_codename));
+                .or_else(|| device.codename.as_deref().map(prettify_codename))
+                .or_else(|| {
+                    (!device.model_key.trim().is_empty()).then(|| device.model_key.clone())
+                });
             info!(device = %device.config_key, ?battery, "announcing a low battery");
             self.observable.notices().post(
                 NoticeKind::LowBattery {
                     name,
                     kind: device.kind,
                     battery: battery.clone(),
+                },
+                self.config.app_settings.language.clone(),
+            );
+        }
+    }
+
+    /// Post a Bluetooth device popup notice whenever a Bluetooth audio device
+    /// comes online, carrying its battery reading and effective A2DP codec.
+    fn announce_bluetooth_connections(&mut self, standalone: &[StandaloneDevice]) {
+        let online_bt: std::collections::HashSet<&str> = standalone
+            .iter()
+            .filter(|d| {
+                d.online
+                    && (d.address.identity.starts_with("bt:")
+                        || matches!(d.kind, openlogi_core::device::DeviceKind::Headset))
+            })
+            .map(|d| d.address.identity.as_str())
+            .collect();
+
+        // Forget devices that disconnected so a subsequent reconnect announces again.
+        self.announced_bt_devices
+            .retain(|id| online_bt.contains(id.as_str()));
+
+        for device in standalone {
+            if !online_bt.contains(device.address.identity.as_str()) {
+                continue;
+            }
+            if !self
+                .announced_bt_devices
+                .insert(device.address.identity.clone())
+            {
+                continue;
+            }
+            let profile = openhid_bt_audio::lookup_headphone(
+                &device.display_name,
+                device.registry_model_id.as_deref(),
+            );
+            let codec = openhid_bt_audio::resolve_effective_codec(
+                openhid_bt_audio::A2dpCodec::Auto,
+                &profile,
+            );
+            info!(
+                device = %device.display_name,
+                codec = codec.short_name(),
+                battery = ?device.battery.as_ref().and_then(|b| b.percentage),
+                "announcing Bluetooth device connection"
+            );
+            self.observable.notices().post(
+                NoticeKind::BluetoothConnected {
+                    name: device.display_name.clone(),
+                    battery: device.battery.clone(),
+                    codec: Some(codec.short_name().to_string()),
                 },
                 self.config.app_settings.language.clone(),
             );

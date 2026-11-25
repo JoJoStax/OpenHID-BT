@@ -463,16 +463,20 @@ pub fn apply_from_settings(window: Option<&mut Window>, cx: &mut App) {
         .map_or_else(|| cx.window_appearance(), |w| w.appearance());
 
     // Pull the chosen configs out of the registry before borrowing the Theme
-    // mutably (both live as globals).
+    // mutably (both live as globals). When no explicit theme is configured,
+    // default to the detected OS / desktop environment's native pair.
+    let (default_light, default_dark) =
+        crate::ui::de_theme::default_theme_pair(crate::ui::de_theme::DesktopEnvironment::detect());
     let (light, dark) = {
         let registry = ThemeRegistry::global(cx);
-        let pick = |name: Option<&str>, fallback: &str| {
+        let pick = |name: Option<&str>, env_default: &str, fallback: &str| {
             name.and_then(|n| registry.themes().get(n).cloned())
+                .or_else(|| registry.themes().get(env_default).cloned())
                 .or_else(|| registry.themes().get(fallback).cloned())
         };
         (
-            pick(light_name.as_deref(), OPENLOGI_LIGHT),
-            pick(dark_name.as_deref(), OPENLOGI_DARK),
+            pick(light_name.as_deref(), default_light, OPENLOGI_LIGHT),
+            pick(dark_name.as_deref(), default_dark, OPENLOGI_DARK),
         )
     };
     {

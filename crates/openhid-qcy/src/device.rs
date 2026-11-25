@@ -1,6 +1,6 @@
 //! Device representation and integration into OpenHID/BT.
 
-use openlogi_core::device::{DeviceKind, RawDeviceAddress, StandaloneDevice};
+use openlogi_core::device::{BatteryInfo, DeviceKind, RawDeviceAddress, StandaloneDevice};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::commands::AncMode;
@@ -44,5 +44,6 @@ pub fn standalone_device_from_qcy(device: &DiscoveredQcyDevice) -> StandaloneDev
         light_capabilities: None,
         driver_id: QCY_DRIVER_ID.to_string(),
         registry_model_id: Some(device.model.model_id.to_string()),
+        battery: device.battery_percentage.map(BatteryInfo::from_percentage),
     }
 }

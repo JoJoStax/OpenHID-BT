@@ -19,8 +19,8 @@ use gpui::{
     size, svg,
 };
 use openlogi_ipc::{Notice, NoticeKind};
-use openlogi_ui::action_icons::LOW_BATTERY_ICON;
-use openlogi_ui::color::neutral;
+use openlogi_ui::action_icons::{BLUETOOTH_ICON, LOW_BATTERY_ICON};
+use openlogi_ui::de_style::OverlayPalette;
 use tracing::warn;
 
 use crate::platform::NoticePlacement;
@@ -28,7 +28,7 @@ use crate::platform::NoticePlacement;
 /// The most cards shown at once. Older ones wait out their time unseen rather
 /// than push the stack up the screen.
 pub(crate) const MAX_CARDS: usize = 3;
-pub(crate) const CARD_WIDTH: f32 = 320.0;
+pub(crate) const CARD_WIDTH: f32 = 340.0;
 pub(crate) const CARD_HEIGHT: f32 = 64.0;
 pub(crate) const CARD_GAP: f32 = 8.0;
 /// Clear space around the stack, so the cards' shadow is not cut off at the
@@ -40,14 +40,6 @@ pub(crate) const BOTTOM_MARGIN: f32 = 48.0;
 /// window rule can tell them apart.
 pub(crate) const NOTICE_APP_ID: &str = "openlogi-notice";
 
-/// Card colours. Like the ring, a notice floats over whatever is on screen, so
-/// it commits to a dark card instead of following the OS appearance.
-const CARD: Hsla = neutral(0.10, 0.94);
-/// A hairline at the card's edge: over a dark desktop the shadow alone does
-/// not separate the card from what it floats on.
-const EDGE: Hsla = neutral(1.0, 0.10);
-const TITLE: Hsla = neutral(0.98, 1.0);
-const DETAIL: Hsla = neutral(0.78, 1.0);
 /// The battery glyph: amber, the colour of a warning that needs no action yet.
 const WARNING: Hsla = Hsla {
     h: 38.0 / 360.0,
@@ -155,16 +147,19 @@ pub(crate) fn notice_window_options() -> WindowOptions {
     }
 }
 
-/// The text of a card: what happened, to which device, and at what charge.
-/// The charge stays apart from the name so a long name truncates without
-/// taking the number — the part worth reading — with it.
+/// The text of a card: what happened, to which device, its charge, and an
+/// optional Bluetooth codec badge.
+/// The charge and codec stay apart from the name so a long name truncates
+/// without taking them with it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct NoticeText {
     pub(crate) title: SharedString,
     pub(crate) device: SharedString,
     /// The charge as a percentage, such as "15%"; none when the device
-    /// reports only a coarse level.
+    /// reports only a coarse level or no battery reading.
     pub(crate) charge: Option<SharedString>,
+    /// Active Bluetooth A2DP codec label (e.g. "LDAC", "aptX HD", "AAC", "SBC").
+    pub(crate) codec: Option<SharedString>,
 }
 
 /// The text of one notice, in the active locale.
@@ -184,8 +179,22 @@ pub(crate) fn notice_text(kind: &NoticeKind) -> NoticeText {
                 charge: battery
                     .percentage
                     .map(|percentage| format!("{percentage}%").into()),
+                codec: None,
             }
         }
+        NoticeKind::BluetoothConnected {
+            name,
+            battery,
+            codec,
+        } => NoticeText {
+            title: "Bluetooth Connected".into(),
+            device: name.clone().into(),
+            charge: battery
+                .as_ref()
+                .and_then(|b| b.percentage)
+                .map(|percentage| format!("{percentage}%").into()),
+            codec: codec.clone().map(Into::into),
+        },
     }
 }
 
@@ -254,12 +263,17 @@ pub(crate) struct NoticeView {
 }
 
 impl NoticeView {
-    fn card(&self, notice: &Notice) -> impl IntoElement + use<> {
+    fn card(&self, notice: &Notice, pal: OverlayPalette) -> impl IntoElement + use<> {
         let NoticeText {
             title,
             device,
             charge,
+            codec,
         } = notice_text(&notice.kind);
+        let (icon_path, icon_color) = match &notice.kind {
+            NoticeKind::LowBattery { .. } => (LOW_BATTERY_ICON, WARNING),
+            NoticeKind::BluetoothConnected { .. } => (BLUETOOTH_ICON, pal.accent),
+        };
         let id = notice.id;
         let notice_shelf = Rc::clone(&self.shelf);
         div()
@@ -272,18 +286,18 @@ impl NoticeView {
             .items_center()
             .gap(px(12.0))
             .px(px(16.0))
-            .rounded(px(14.0))
-            .bg(CARD)
+            .rounded(pal.radius)
+            .bg(pal.surface)
             .border_1()
-            .border_color(EDGE)
+            .border_color(pal.border)
             .shadow_lg()
             .cursor_pointer()
             .child(
                 svg()
-                    .path(LOW_BATTERY_ICON)
+                    .path(icon_path)
                     .size(px(24.0))
                     .flex_none()
-                    .text_color(WARNING),
+                    .text_color(icon_color),
             )
             .child(
                 div()
@@ -293,10 +307,37 @@ impl NoticeView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(TITLE)
-                            .child(title),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(pal.title)
+                                    .child(title),
+                            )
+                            .when_some(codec, |row, codec| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .px(px(6.0))
+                                        .py(px(1.0))
+                                        .rounded(px(999.0))
+                                        .bg(pal.badge_bg)
+                                        .border_1()
+                                        .border_color(pal.badge_border)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal.accent)
+                                        .debug_selector(move || format!("notice-{id}-codec"))
+                                        .child(codec),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -304,7 +345,7 @@ impl NoticeView {
                             .flex_row()
                             .gap(px(6.0))
                             .text_xs()
-                            .text_color(DETAIL)
+                            .text_color(pal.detail)
                             // The name gives way; the charge never does.
                             .child(
                                 div()
@@ -337,7 +378,8 @@ impl NoticeView {
 }
 
 impl Render for NoticeView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = OverlayPalette::for_appearance(window.appearance());
         div()
             .size_full()
             .flex()
@@ -346,7 +388,7 @@ impl Render for NoticeView {
             .items_center()
             .gap(px(CARD_GAP))
             .p(px(STACK_INSET))
-            .children(self.cards.iter().map(|notice| self.card(notice)))
+            .children(self.cards.iter().map(|notice| self.card(notice, pal)))
     }
 }
 

@@ -14,15 +14,12 @@ use gpui::{
 use openlogi_core::device::LockKey;
 use openlogi_ipc::LockKeyChange;
 use openlogi_ui::action_icons::LOCK_KEY_ICON;
-use openlogi_ui::color::{self, neutral};
+use openlogi_ui::de_style::OverlayPalette;
 use tracing::warn;
 
 /// Wide enough for the longest translated title on one line.
 const WIDTH: f32 = 360.0;
 const HEIGHT: f32 = 72.0;
-
-/// The glyph of a key that is now off.
-const RELEASED: Hsla = neutral(0.60, 1.0);
 
 /// The catalog key for the text that announces `change`.
 pub(crate) const fn title_key(change: LockKeyChange) -> &'static str {
@@ -36,11 +33,9 @@ pub(crate) const fn title_key(change: LockKeyChange) -> &'static str {
     }
 }
 
-/// The colour of the glyph for a key that is now `engaged` or not. A key that
-/// is on takes the brand accent, the same blue the backlight indicator's bar
-/// and the settings app paint with.
-fn glyph_colour(engaged: bool) -> Hsla {
-    if engaged { color::accent() } else { RELEASED }
+/// The colour of the glyph for a key that is now `engaged` or not.
+fn glyph_colour(engaged: bool, pal: OverlayPalette) -> Hsla {
+    if engaged { pal.accent } else { pal.detail }
 }
 
 /// The indicator window's view: the latest change the agent is showing.
@@ -49,7 +44,8 @@ pub(crate) struct LockKeyView {
 }
 
 impl Render for LockKeyView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = OverlayPalette::for_appearance(window.appearance());
         div()
             .flex()
             .flex_row()
@@ -59,15 +55,17 @@ impl Render for LockKeyView {
             .w(px(WIDTH))
             .h(px(HEIGHT))
             .px(px(20.0))
-            .rounded(px(12.0))
-            .bg(neutral(0.08, 0.94))
-            .text_color(neutral(0.96, 1.0))
+            .rounded(pal.radius)
+            .bg(pal.surface)
+            .border_1()
+            .border_color(pal.border)
+            .text_color(pal.title)
             .child(
                 svg()
                     .path(LOCK_KEY_ICON)
                     .size(px(24.0))
                     .flex_none()
-                    .text_color(glyph_colour(self.change.engaged)),
+                    .text_color(glyph_colour(self.change.engaged, pal)),
             )
             .child(
                 div()
@@ -172,9 +170,10 @@ mod tests {
 
     #[test]
     fn a_key_turning_on_is_drawn_apart_from_one_turning_off() {
-        assert_eq!(glyph_colour(true), color::accent());
-        assert_eq!(glyph_colour(false), RELEASED);
-        assert_ne!(glyph_colour(true), glyph_colour(false));
+        let pal = OverlayPalette::for_env(openlogi_ui::de_style::DesktopEnvironment::Other, true);
+        assert_eq!(glyph_colour(true, pal), pal.accent);
+        assert_eq!(glyph_colour(false, pal), pal.detail);
+        assert_ne!(glyph_colour(true, pal), glyph_colour(false, pal));
     }
 
     /// The change each open indicator window shows.

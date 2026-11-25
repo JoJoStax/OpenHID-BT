@@ -424,6 +424,29 @@ impl BatteryInfo {
             BatteryStatus::Charging | BatteryStatus::ChargingSlow | BatteryStatus::Full
         )
     }
+
+    /// Build a [`BatteryInfo`] from a raw `0..=100` percentage reading (e.g.,
+    /// BlueZ `org.bluez.Battery1` or Bluetooth HFP/GATT battery service).
+    #[must_use]
+    pub fn from_percentage(percentage: u8) -> Self {
+        let clamped = percentage.min(100);
+        let level = match clamped {
+            0..=10 => BatteryLevel::Critical,
+            11..=20 => BatteryLevel::Low,
+            21..=90 => BatteryLevel::Good,
+            _ => BatteryLevel::Full,
+        };
+        let status = if clamped == 100 {
+            BatteryStatus::Full
+        } else {
+            BatteryStatus::Discharging
+        };
+        Self {
+            percentage: Some(clamped),
+            level,
+            status,
+        }
+    }
 }
 
 /// Tidy a device name reported over HID++ for display.
@@ -722,6 +745,12 @@ pub struct StandaloneDevice {
     /// append-only GUI↔agent bincode wire format.
     #[serde(default)]
     pub registry_model_id: Option<String>,
+    /// Battery reading when reported by the transport (e.g. BlueZ `Battery1`
+    /// for Bluetooth headsets).
+    ///
+    /// Appended for the GUI↔agent bincode wire format.
+    #[serde(default)]
+    pub battery: Option<BatteryInfo>,
 }
 
 impl StandaloneDevice {

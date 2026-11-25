@@ -172,6 +172,28 @@ fn a_low_battery_card_names_the_device_and_its_charge() {
             title: "Low battery".into(),
             device: "MX Master 3S".into(),
             charge: Some("15%".into()),
+            codec: None,
+        }
+    );
+}
+
+#[test]
+fn a_bluetooth_card_names_the_device_battery_and_codec() {
+    let notice = Notice {
+        id: 2,
+        kind: NoticeKind::BluetoothConnected {
+            name: "QCY H3S".into(),
+            battery: Some(BatteryInfo::from_percentage(85)),
+            codec: Some("LDAC".into()),
+        },
+    };
+    assert_eq!(
+        notice_text(&notice.kind),
+        NoticeText {
+            title: "Bluetooth Connected".into(),
+            device: "QCY H3S".into(),
+            charge: Some("85%".into()),
+            codec: Some("LDAC".into()),
         }
     );
 }
@@ -210,4 +232,5 @@ fn a_nameless_device_is_named_by_its_kind_and_a_level_only_reading_shows_no_perc
     let text = notice_text(&notice.kind);
     assert_eq!(text.device, SharedString::from("Mouse"));
     assert_eq!(text.charge, None);
+    assert_eq!(text.codec, None);
 }

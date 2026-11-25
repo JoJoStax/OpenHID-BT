@@ -175,6 +175,7 @@ fn device_card(
     glow: Option<(Arc<GlowGeometry>, Hsla)>,
     light_enabled: bool,
     light_settings: LightSettings,
+    selected_codec: openhid_bt_audio::A2dpCodec,
     pal: Palette,
 ) -> BaseButton {
     BaseButton::new((ElementId::from("device-card"), record.record_key()))
@@ -254,7 +255,11 @@ fn device_card(
                                             .text_subheading()
                                             .child(record.display_name.clone()),
                                     )
-                                    .child(kind_badge(record.kind, pal)),
+                                    .child(kind_badge(record.kind, pal))
+                                    .when_some(
+                                        headset_codec_badge(record, selected_codec, pal),
+                                        |row, badge| row.child(badge),
+                                    ),
                             )
                             .when_some(custom_model_subtitle(record), |column, model| {
                                 column.child(
@@ -392,7 +397,10 @@ pub(super) fn headset_codec_badge(
     pal: Palette,
 ) -> Option<impl IntoElement> {
     if !matches!(record.kind, DeviceKind::Headset)
-        && !matches!(record.driver_id.as_deref(), Some("qcy" | "openhid-qcy" | "razer"))
+        && !matches!(
+            record.driver_id.as_deref(),
+            Some("qcy" | "openhid-qcy" | "razer")
+        )
     {
         return None;
     }

@@ -111,6 +111,9 @@ pub const RING_CANCEL_ICON: &str = "action-icons/x.svg";
 /// The glyph on the overlay's low-battery notice.
 pub const LOW_BATTERY_ICON: &str = "action-icons/battery-low.svg";
 
+/// The glyph on the overlay's Bluetooth device notice.
+pub const BLUETOOTH_ICON: &str = "action-icons/bluetooth.svg";
+
 /// The glyph on the overlay's lock-key indicator.
 pub const LOCK_KEY_ICON: &str = "action-icons/keyboard.svg";
 

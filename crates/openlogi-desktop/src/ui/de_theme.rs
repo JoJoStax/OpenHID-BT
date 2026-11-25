@@ -1,69 +1,19 @@
-//! Desktop Environment (KDE Plasma, GNOME, Hyprland, etc.) theme integration.
+//! Desktop Environment & OS (KDE Plasma, GNOME, Hyprland, Windows 11) theme integration.
 //!
 //! Keeps OpenHID/BT's signature layout and component polish while allowing the
 //! color palette, accent, surface hierarchy, and corner radii to adapt to — or
-//! take inspiration from — the user's Linux desktop environment.
+//! take inspiration from — the user's desktop environment or OS.
 //!
 //! Provides:
-//! - Live detection of the active desktop environment (`XDG_CURRENT_DESKTOP`,
-//!   `HYPRLAND_INSTANCE_SIGNATURE`, `~/.config/kdeglobals`, `~/.config/hypr/hyprland.conf`).
+//! - Shared OS / DE detection via [`openlogi_ui::de_style::DesktopEnvironment`].
 //! - Dynamic "Desktop Environment (Light)" and "Desktop Environment (Dark)"
-//!   themes synthesized from the user's live KDE/Hyprland/GNOME color scheme.
-//! - Built-in curated theme pairs for **KDE Breeze**, **GNOME Adwaita**, and
-//!   **Hyprland**.
+//!   themes synthesized from the user's live KDE/Hyprland color scheme.
+//! - Built-in curated theme pairs for **KDE Breeze**, **GNOME Adwaita**,
+//!   **Hyprland**, and **Windows 11 Fluent**.
 
-use std::fs;
-use std::path::PathBuf;
-
-/// Detected Linux desktop environment family.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DesktopEnvironment {
-    Kde,
-    Gnome,
-    Hyprland,
-    Other,
-}
-
-#[allow(dead_code)]
-impl DesktopEnvironment {
-    /// Detect the current desktop environment from process environment variables.
-    #[must_use]
-    pub fn detect() -> Self {
-        if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
-            return Self::Hyprland;
-        }
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-            .or_else(|_| std::env::var("XDG_SESSION_DESKTOP"))
-            .or_else(|_| std::env::var("DESKTOP_SESSION"))
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-
-        if desktop.contains("hyprland") {
-            Self::Hyprland
-        } else if desktop.contains("kde") || desktop.contains("plasma") {
-            Self::Kde
-        } else if desktop.contains("gnome")
-            || desktop.contains("ubuntu")
-            || desktop.contains("cosmic")
-        {
-            Self::Gnome
-        } else {
-            Self::Other
-        }
-    }
-
-    /// Default Light and Dark theme names matching the detected desktop environment.
-    #[must_use]
-    pub const fn default_theme_pair(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Kde => (DE_AUTO_LIGHT, DE_AUTO_DARK),
-            Self::Gnome => (GNOME_ADWAITA_LIGHT, GNOME_ADWAITA_DARK),
-            Self::Hyprland => (DE_AUTO_LIGHT, HYPRLAND_DARK),
-            Self::Other => (super::theme::OPENLOGI_LIGHT, super::theme::OPENLOGI_DARK),
-        }
-    }
-}
+pub use openlogi_ui::de_style::{
+    DesktopEnvironment, SystemDeColors, read_hyprland_accent, read_kdeglobals_colors,
+};
 
 pub const DE_AUTO_LIGHT: &str = "Desktop Environment Light";
 pub const DE_AUTO_DARK: &str = "Desktop Environment Dark";
@@ -73,466 +23,340 @@ pub const GNOME_ADWAITA_LIGHT: &str = "GNOME Adwaita Light";
 pub const GNOME_ADWAITA_DARK: &str = "GNOME Adwaita Dark";
 pub const HYPRLAND_LIGHT: &str = "Hyprland Light";
 pub const HYPRLAND_DARK: &str = "Hyprland Dark";
+pub const WINDOWS_FLUENT_LIGHT: &str = "Windows 11 Light";
+pub const WINDOWS_FLUENT_DARK: &str = "Windows 11 Dark";
 
-/// Extracted color palette from the user's live desktop environment config.
-#[derive(Debug, Clone)]
-pub struct SystemDeColors {
-    pub window_bg: String,
-    pub window_fg: String,
-    pub view_bg: String,
-    pub button_bg: String,
-    pub accent: String,
-    pub border: String,
-    pub muted_fg: String,
-    pub is_dark: bool,
-}
-
-fn config_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| {
-                let mut p = PathBuf::from(home);
-                p.push(".config");
-                p
-            })
-        })
-}
-
-/// Parse an `"R,G,B"` string from `kdeglobals` into `(u8, u8, u8)`.
-fn parse_rgb_triplet(raw: &str) -> Option<(u8, u8, u8)> {
-    let mut parts = raw.trim().split(',');
-    let r = parts.next()?.trim().parse::<u8>().ok()?;
-    let g = parts.next()?.trim().parse::<u8>().ok()?;
-    let b = parts.next()?.trim().parse::<u8>().ok()?;
-    Some((r, g, b))
-}
-
-fn to_hex((r, g, b): (u8, u8, u8)) -> String {
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-
-fn blend_rgb(a: (u8, u8, u8), b: (u8, u8, u8), t: f32) -> (u8, u8, u8) {
-    let mix = |x: u8, y: u8| -> u8 {
-        (f32::from(x) * (1.0 - t) + f32::from(y) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
-}
-
-/// Read live colors from `~/.config/kdeglobals` when available.
+/// Default Light and Dark theme names matching the detected OS / desktop environment.
 #[must_use]
-pub fn read_kdeglobals_colors() -> Option<SystemDeColors> {
-    let mut path = config_dir()?;
-    path.push("kdeglobals");
-    let content = fs::read_to_string(path).ok()?;
-    parse_kdeglobals(&content)
-}
-
-#[must_use]
-pub fn parse_kdeglobals(content: &str) -> Option<SystemDeColors> {
-    let mut section = "";
-    let mut window_bg = None;
-    let mut window_fg = None;
-    let mut window_inactive_fg = None;
-    let mut view_bg = None;
-    let mut button_bg = None;
-    let mut accent = None;
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
-            continue;
-        }
-        if let Some(sec) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            section = sec;
-            continue;
-        }
-        let Some((key, val)) = trimmed.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        let val = val.trim();
-        match (section, key) {
-            ("Colors:Window", "BackgroundNormal") => window_bg = parse_rgb_triplet(val),
-            ("Colors:Window", "ForegroundNormal") => window_fg = parse_rgb_triplet(val),
-            ("Colors:Window", "ForegroundInactive") => window_inactive_fg = parse_rgb_triplet(val),
-            ("Colors:Window", "DecorationFocus") if accent.is_none() => {
-                accent = parse_rgb_triplet(val);
-            }
-            ("Colors:View", "BackgroundNormal") => view_bg = parse_rgb_triplet(val),
-            ("Colors:Button", "BackgroundNormal") => button_bg = parse_rgb_triplet(val),
-            ("Colors:Selection", "BackgroundNormal") if accent.is_none() => {
-                accent = parse_rgb_triplet(val);
-            }
-            ("General", "AccentColor") => {
-                if let Some(rgb) = parse_rgb_triplet(val) {
-                    accent = Some(rgb);
-                }
-            }
-            _ => {}
-        }
+pub const fn default_theme_pair(env: DesktopEnvironment) -> (&'static str, &'static str) {
+    match env {
+        DesktopEnvironment::Kde => (DE_AUTO_LIGHT, DE_AUTO_DARK),
+        DesktopEnvironment::Gnome => (GNOME_ADWAITA_LIGHT, GNOME_ADWAITA_DARK),
+        DesktopEnvironment::Hyprland => (DE_AUTO_LIGHT, HYPRLAND_DARK),
+        DesktopEnvironment::Windows => (WINDOWS_FLUENT_LIGHT, WINDOWS_FLUENT_DARK),
+        DesktopEnvironment::Other => (super::theme::OPENLOGI_LIGHT, super::theme::OPENLOGI_DARK),
     }
-
-    let win_bg = window_bg?;
-    let win_fg = window_fg.unwrap_or((236, 239, 244));
-    let luma = 0.2126 * f32::from(win_bg.0)
-        + 0.7152 * f32::from(win_bg.1)
-        + 0.0722 * f32::from(win_bg.2);
-    let is_dark = luma < 128.0;
-
-    let v_bg = view_bg.unwrap_or_else(|| {
-        if is_dark {
-            blend_rgb(win_bg, (255, 255, 255), 0.05)
-        } else {
-            (255, 255, 255)
-        }
-    });
-    let btn_bg = button_bg.unwrap_or_else(|| {
-        if is_dark {
-            blend_rgb(win_bg, (255, 255, 255), 0.10)
-        } else {
-            blend_rgb(win_bg, (0, 0, 0), 0.04)
-        }
-    });
-    let acc = accent.unwrap_or((61, 174, 233)); // KDE Breeze Blue default
-    let border_rgb = blend_rgb(win_bg, win_fg, 0.16);
-    let muted_rgb = window_inactive_fg.unwrap_or_else(|| blend_rgb(win_bg, win_fg, 0.62));
-
-    Some(SystemDeColors {
-        window_bg: to_hex(win_bg),
-        window_fg: to_hex(win_fg),
-        view_bg: to_hex(v_bg),
-        button_bg: to_hex(btn_bg),
-        accent: to_hex(acc),
-        border: to_hex(border_rgb),
-        muted_fg: to_hex(muted_rgb),
-        is_dark,
-    })
 }
 
-/// Read live accent color from `~/.config/hypr/hyprland.conf` if present.
-#[must_use]
-pub fn read_hyprland_accent() -> Option<String> {
-    let mut path = config_dir()?;
-    path.push("hypr/hyprland.conf");
-    let content = fs::read_to_string(path).ok()?;
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("col.active_border")
-            && let Some((_, rhs)) = trimmed.split_once('=')
-        {
-            if let Some(idx) = rhs.find("rgb(") {
-                let rest = &rhs[idx + 4..];
-                if let Some(end) = rest.find(')') {
-                    let hex = rest[..end].trim().trim_start_matches("0x");
-                    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                        return Some(format!("#{hex}"));
-                    }
-                }
-            }
-            if let Some(idx) = rhs.find("rgba(") {
-                let rest = &rhs[idx + 5..];
-                if let Some(end) = rest.find(')') {
-                    let inner = rest[..end].trim().trim_start_matches("0x");
-                    if inner.len() >= 6
-                        && inner[..6].chars().all(|c| c.is_ascii_hexdigit())
-                    {
-                        return Some(format!("#{}", &inner[..6]));
-                    }
-                }
-            }
+struct ThemeSpec<'a> {
+    name: &'a str,
+    mode: &'a str,
+    bg: &'a str,
+    panel: &'a str,
+    control: &'a str,
+    fg: &'a str,
+    muted_fg: &'a str,
+    border: &'a str,
+    accent: &'a str,
+}
+
+fn live_dark_palette(kde_live: Option<&SystemDeColors>, hypr_accent: Option<&str>) -> [String; 7] {
+    if let Some(c) = kde_live {
+        if c.is_dark {
+            let panel = if c.view_bg == c.window_bg {
+                c.button_bg.clone()
+            } else {
+                c.view_bg.clone()
+            };
+            return [
+                c.window_bg.clone(),
+                panel,
+                c.button_bg.clone(),
+                c.window_fg.clone(),
+                c.muted_fg.clone(),
+                c.border.clone(),
+                c.accent.clone(),
+            ];
         }
+        return [
+            "#202326".to_string(),
+            "#292d32".to_string(),
+            "#31363b".to_string(),
+            "#eff0f1".to_string(),
+            "#939a9f".to_string(),
+            "#3b4045".to_string(),
+            c.accent.clone(),
+        ];
     }
-    None
+    let accent = hypr_accent.unwrap_or("#3daee9").to_string();
+    [
+        "#202326".to_string(),
+        "#292d32".to_string(),
+        "#31363b".to_string(),
+        "#eff0f1".to_string(),
+        "#939a9f".to_string(),
+        "#3b4045".to_string(),
+        accent,
+    ]
 }
 
-/// Build the JSON theme bundle containing:
-/// - `Desktop Environment Light` & `Desktop Environment Dark` (dynamically
+fn live_light_palette(kde_live: Option<&SystemDeColors>, hypr_accent: Option<&str>) -> [String; 7] {
+    if let Some(c) = kde_live {
+        if !c.is_dark {
+            return [
+                c.window_bg.clone(),
+                c.view_bg.clone(),
+                c.button_bg.clone(),
+                c.window_fg.clone(),
+                c.muted_fg.clone(),
+                c.border.clone(),
+                c.accent.clone(),
+            ];
+        }
+        return [
+            "#eff0f1".to_string(),
+            "#ffffff".to_string(),
+            "#fcfcfc".to_string(),
+            "#232629".to_string(),
+            "#5e656b".to_string(),
+            "#d5d8dc".to_string(),
+            c.accent.clone(),
+        ];
+    }
+    let accent = hypr_accent.unwrap_or("#3daee9").to_string();
+    [
+        "#eff0f1".to_string(),
+        "#ffffff".to_string(),
+        "#fcfcfc".to_string(),
+        "#232629".to_string(),
+        "#5e656b".to_string(),
+        "#d5d8dc".to_string(),
+        accent,
+    ]
+}
+
+/// Build the gpui-component theme JSON string containing:
+/// - "Desktop Environment Light" / "Desktop Environment Dark" (dynamically
 ///   populated from the user's live KDE `kdeglobals` / Hyprland config when
-///   available, or sensible DE defaults)
-/// - `KDE Breeze Light` & `KDE Breeze Dark`
-/// - `GNOME Adwaita Light` & `GNOME Adwaita Dark`
-/// - `Hyprland Light` & `Hyprland Dark`
+///   available, falling back to KDE Breeze defaults).
+/// - "KDE Breeze Light" / "KDE Breeze Dark"
+/// - "GNOME Adwaita Light" / "GNOME Adwaita Dark"
+/// - "Hyprland Light" / "Hyprland Dark"
+/// - "Windows 11 Light" / "Windows 11 Dark"
 #[must_use]
 pub fn build_de_themes_json() -> String {
     let kde_live = read_kdeglobals_colors();
     let hypr_accent = read_hyprland_accent();
 
-    // Determine dynamic Desktop Environment Dark colors
-    let (de_dark_bg, de_dark_panel, de_dark_ctrl, de_dark_fg, de_dark_muted, de_dark_border, de_dark_accent) =
-        if let Some(ref c) = kde_live {
-            if c.is_dark {
-                // Ensure panel is distinct from page background
-                let panel = if c.view_bg == c.window_bg {
-                    c.button_bg.clone()
-                } else {
-                    c.view_bg.clone()
-                };
-                (
-                    c.window_bg.clone(),
-                    panel,
-                    c.button_bg.clone(),
-                    c.window_fg.clone(),
-                    c.muted_fg.clone(),
-                    c.border.clone(),
-                    c.accent.clone(),
-                )
-            } else {
-                (
-                    "#202326".to_string(),
-                    "#292d32".to_string(),
-                    "#31363b".to_string(),
-                    "#eff0f1".to_string(),
-                    "#939a9f".to_string(),
-                    "#3b4045".to_string(),
-                    c.accent.clone(),
-                )
-            }
-        } else {
-            let accent = hypr_accent
-                .clone()
-                .unwrap_or_else(|| "#3daee9".to_string());
-            (
-                "#202326".to_string(),
-                "#292d32".to_string(),
-                "#31363b".to_string(),
-                "#eff0f1".to_string(),
-                "#939a9f".to_string(),
-                "#3b4045".to_string(),
-                accent,
-            )
-        };
+    let dark = live_dark_palette(kde_live.as_ref(), hypr_accent.as_deref());
+    let light = live_light_palette(kde_live.as_ref(), hypr_accent.as_deref());
 
-    // Determine dynamic Desktop Environment Light colors
-    let (de_light_bg, de_light_panel, de_light_ctrl, de_light_fg, de_light_muted, de_light_border, de_light_accent) =
-        if let Some(ref c) = kde_live {
-            if !c.is_dark {
-                (
-                    c.window_bg.clone(),
-                    c.view_bg.clone(),
-                    c.button_bg.clone(),
-                    c.window_fg.clone(),
-                    c.muted_fg.clone(),
-                    c.border.clone(),
-                    c.accent.clone(),
-                )
-            } else {
-                (
-                    "#eff0f1".to_string(),
-                    "#ffffff".to_string(),
-                    "#fcfcfc".to_string(),
-                    "#232629".to_string(),
-                    "#5e656b".to_string(),
-                    "#d5d8dc".to_string(),
-                    c.accent.clone(),
-                )
-            }
-        } else {
-            let accent = hypr_accent.unwrap_or_else(|| "#3daee9".to_string());
-            (
-                "#eff0f1".to_string(),
-                "#ffffff".to_string(),
-                "#fcfcfc".to_string(),
-                "#232629".to_string(),
-                "#5e656b".to_string(),
-                "#d5d8dc".to_string(),
-                accent,
-            )
-        };
+    let specs = [
+        ThemeSpec {
+            name: DE_AUTO_LIGHT,
+            mode: "light",
+            bg: &light[0],
+            panel: &light[1],
+            control: &light[2],
+            fg: &light[3],
+            muted_fg: &light[4],
+            border: &light[5],
+            accent: &light[6],
+        },
+        ThemeSpec {
+            name: DE_AUTO_DARK,
+            mode: "dark",
+            bg: &dark[0],
+            panel: &dark[1],
+            control: &dark[2],
+            fg: &dark[3],
+            muted_fg: &dark[4],
+            border: &dark[5],
+            accent: &dark[6],
+        },
+        ThemeSpec {
+            name: KDE_BREEZE_LIGHT,
+            mode: "light",
+            bg: "#eff0f1",
+            panel: "#ffffff",
+            control: "#fcfcfc",
+            fg: "#232629",
+            muted_fg: "#5e656b",
+            border: "#d5d8dc",
+            accent: "#3daee9",
+        },
+        ThemeSpec {
+            name: KDE_BREEZE_DARK,
+            mode: "dark",
+            bg: "#202326",
+            panel: "#292d32",
+            control: "#31363b",
+            fg: "#eff0f1",
+            muted_fg: "#939a9f",
+            border: "#3b4045",
+            accent: "#3daee9",
+        },
+        ThemeSpec {
+            name: GNOME_ADWAITA_LIGHT,
+            mode: "light",
+            bg: "#fafafa",
+            panel: "#ffffff",
+            control: "#ebebeb",
+            fg: "#1e1e1e",
+            muted_fg: "#5e5c64",
+            border: "#dcdcdc",
+            accent: "#3584e4",
+        },
+        ThemeSpec {
+            name: GNOME_ADWAITA_DARK,
+            mode: "dark",
+            bg: "#242424",
+            panel: "#303030",
+            control: "#383838",
+            fg: "#ffffff",
+            muted_fg: "#9a9996",
+            border: "#454545",
+            accent: "#3584e4",
+        },
+        ThemeSpec {
+            name: HYPRLAND_LIGHT,
+            mode: "light",
+            bg: "#eff1f5",
+            panel: "#ffffff",
+            control: "#e6e9ef",
+            fg: "#1e1e2e",
+            muted_fg: "#5c5f77",
+            border: "#ccd0da",
+            accent: "#00b4d8",
+        },
+        ThemeSpec {
+            name: HYPRLAND_DARK,
+            mode: "dark",
+            bg: "#11111b",
+            panel: "#181825",
+            control: "#1e1e2e",
+            fg: "#cdd6f4",
+            muted_fg: "#9399b2",
+            border: "#313244",
+            accent: "#00d2ff",
+        },
+        ThemeSpec {
+            name: WINDOWS_FLUENT_LIGHT,
+            mode: "light",
+            bg: "#f3f3f3",
+            panel: "#ffffff",
+            control: "#fbfbfb",
+            fg: "#1a1a1a",
+            muted_fg: "#5c5c5c",
+            border: "#e5e5e5",
+            accent: "#0067c0",
+        },
+        ThemeSpec {
+            name: WINDOWS_FLUENT_DARK,
+            mode: "dark",
+            bg: "#202020",
+            panel: "#2b2b2b",
+            control: "#323232",
+            fg: "#ffffff",
+            muted_fg: "#c5c5c5",
+            border: "#3d3d3d",
+            accent: "#4cc2ff",
+        },
+    ];
 
     let themes = serde_json::json!({
         "name": "Desktop Environments",
         "author": "OpenHID/BT",
-        "themes": [
-            make_theme(
-                DE_AUTO_LIGHT,
-                "light",
-                &de_light_bg,
-                &de_light_panel,
-                &de_light_ctrl,
-                &de_light_fg,
-                &de_light_muted,
-                &de_light_border,
-                &de_light_accent,
-            ),
-            make_theme(
-                DE_AUTO_DARK,
-                "dark",
-                &de_dark_bg,
-                &de_dark_panel,
-                &de_dark_ctrl,
-                &de_dark_fg,
-                &de_dark_muted,
-                &de_dark_border,
-                &de_dark_accent,
-            ),
-            make_theme(
-                KDE_BREEZE_LIGHT,
-                "light",
-                "#eff0f1",
-                "#ffffff",
-                "#f7f8f9",
-                "#232629",
-                "#5e656b",
-                "#d3d6da",
-                "#3daee9",
-            ),
-            make_theme(
-                KDE_BREEZE_DARK,
-                "dark",
-                "#202326",
-                "#2a2e32",
-                "#31363b",
-                "#eff0f1",
-                "#939a9f",
-                "#3c4248",
-                "#3daee9",
-            ),
-            make_theme(
-                GNOME_ADWAITA_LIGHT,
-                "light",
-                "#fafafa",
-                "#ffffff",
-                "#f2f2f4",
-                "#1e1e20",
-                "#636369",
-                "#dedede",
-                "#3584e4",
-            ),
-            make_theme(
-                GNOME_ADWAITA_DARK,
-                "dark",
-                "#1e1e1e",
-                "#2a2a2a",
-                "#333333",
-                "#ffffff",
-                "#9a9996",
-                "#3d3d3d",
-                "#3584e4",
-            ),
-            make_theme(
-                HYPRLAND_LIGHT,
-                "light",
-                "#eff1f5",
-                "#ffffff",
-                "#e6e9ef",
-                "#1e1e2e",
-                "#5c5f77",
-                "#ccd0da",
-                "#00b4d8",
-            ),
-            make_theme(
-                HYPRLAND_DARK,
-                "dark",
-                "#11111b",
-                "#181825",
-                "#1e1e2e",
-                "#cdd6f4",
-                "#9399b2",
-                "#313244",
-                "#00d2ff",
-            ),
-        ]
+        "themes": specs.iter().map(make_theme).collect::<Vec<_>>(),
     });
 
     themes.to_string()
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "theme builder maps explicit surface/text/accent roles into gpui-component JSON"
-)]
-fn make_theme(
-    name: &str,
-    mode: &str,
-    bg: &str,
-    panel: &str,
-    control: &str,
-    fg: &str,
-    muted_fg: &str,
-    border: &str,
-    accent: &str,
-) -> serde_json::Value {
-    let is_dark = mode == "dark";
-    let slider_thumb = if is_dark { fg } else { "#ffffff" };
+fn make_theme(spec: &ThemeSpec<'_>) -> serde_json::Value {
+    let is_dark = spec.mode == "dark";
+    let slider_thumb = if is_dark { spec.fg } else { "#ffffff" };
+    let overlay = if is_dark { "#0000004d" } else { "#00000014" };
+    let scrollbar_thumb = if is_dark { "#ffffff33" } else { "#00000033" };
+    let scrollbar_hover = if is_dark { "#ffffff55" } else { "#00000055" };
     let pairs: &[(&str, &str)] = &[
-        ("accent.background", control),
-        ("accent.foreground", fg),
-        ("accordion.background", panel),
-        ("background", bg),
-        ("border", border),
-        ("group_box.background", panel),
-        ("group_box.foreground", fg),
-        ("caret", accent),
+        ("accent.background", spec.control),
+        ("accent.foreground", spec.fg),
+        ("accordion.background", spec.panel),
+        ("background", spec.bg),
+        ("border", spec.border),
+        ("group_box.background", spec.panel),
+        ("group_box.foreground", spec.fg),
+        ("caret", spec.accent),
         ("danger.background", "#ef4444"),
         ("danger.foreground", "#1a1a1d"),
-        ("description_list_label.background", bg),
-        ("description_list_label.foreground", fg),
-        ("drag_border", accent),
-        ("foreground", fg),
+        ("description_list_label.background", spec.bg),
+        ("description_list_label.foreground", spec.fg),
+        ("drag_border", spec.accent),
+        ("foreground", spec.fg),
         ("info.background", "#06b6d4"),
         ("info.foreground", "#1a1a1d"),
-        ("input.border", border),
-        ("link.foreground", accent),
-        ("link.active.foreground", accent),
-        ("link.hover.foreground", fg),
-        ("list.background", panel),
-        ("list.active.border", accent),
-        ("muted.background", control),
-        ("muted.foreground", muted_fg),
-        ("popover.background", panel),
-        ("popover.foreground", fg),
-        ("primary.background", accent),
-        ("primary.active.background", accent),
+        ("input.border", spec.border),
+        ("link.foreground", spec.accent),
+        ("link.active.foreground", spec.accent),
+        ("link.hover.foreground", spec.fg),
+        ("list.background", spec.panel),
+        ("list.active.background", spec.control),
+        ("list.active.border", spec.accent),
+        ("list.hover.background", spec.control),
+        ("muted.background", spec.control),
+        ("muted.foreground", spec.muted_fg),
+        ("overlay", overlay),
+        ("popover.background", spec.panel),
+        ("popover.foreground", spec.fg),
+        ("primary.background", spec.accent),
+        ("primary.active.background", spec.accent),
         ("primary.foreground", "#ffffff"),
-        ("primary.hover.background", accent),
-        ("progress_bar.background", accent),
-        ("ring", accent),
-        ("secondary.background", control),
-        ("secondary.active.background", border),
-        ("secondary.foreground", fg),
-        ("secondary.hover.background", border),
-        ("selection.background", accent),
-        ("sidebar.background", bg),
-        ("sidebar.accent.background", control),
-        ("sidebar.accent.foreground", fg),
-        ("sidebar.border", border),
-        ("sidebar.foreground", fg),
-        ("sidebar.primary.background", accent),
+        ("primary.hover.background", spec.accent),
+        ("progress_bar.background", spec.accent),
+        ("ring", spec.accent),
+        ("scrollbar.background", "#00000000"),
+        ("scrollbar.thumb.background", scrollbar_thumb),
+        ("scrollbar.thumb.hover.background", scrollbar_hover),
+        ("secondary.background", spec.control),
+        ("secondary.active.background", spec.border),
+        ("secondary.foreground", spec.fg),
+        ("secondary.hover.background", spec.border),
+        ("selection.background", spec.accent),
+        ("sidebar.background", spec.bg),
+        ("sidebar.accent.background", spec.control),
+        ("sidebar.accent.foreground", spec.fg),
+        ("sidebar.border", spec.border),
+        ("sidebar.foreground", spec.fg),
+        ("sidebar.primary.background", spec.accent),
         ("sidebar.primary.foreground", "#ffffff"),
-        ("skeleton.background", control),
-        ("slider.bar.background", accent),
+        ("skeleton.background", spec.control),
+        ("slider.bar.background", spec.accent),
         ("slider.thumb.background", slider_thumb),
         ("success.background", "#22c55e"),
         ("success.foreground", "#1a1a1d"),
-        ("switch.background", border),
+        ("switch.background", spec.border),
         ("tab.background", "#00000000"),
-        ("tab.active.background", panel),
-        ("tab.active.foreground", fg),
-        ("tab_bar.background", bg),
-        ("tab_bar.segmented.background", control),
-        ("tab.foreground", muted_fg),
-        ("table.background", panel),
-        ("table.head.foreground", muted_fg),
-        ("table.row.border", border),
-        ("tiles.background", bg),
-        ("title_bar.background", bg),
-        ("title_bar.border", border),
+        ("tab.active.background", spec.panel),
+        ("tab.active.foreground", spec.fg),
+        ("tab_bar.background", spec.bg),
+        ("tab_bar.segmented.background", spec.control),
+        ("tab.foreground", spec.muted_fg),
+        ("table.background", spec.panel),
+        ("table.head.foreground", spec.muted_fg),
+        ("table.hover.background", spec.control),
+        ("table.row.border", spec.border),
+        ("tiles.background", spec.bg),
+        ("title_bar.background", spec.bg),
+        ("title_bar.border", spec.border),
         ("warning.background", "#eab308"),
         ("warning.foreground", "#1a1a1d"),
-        ("window.border", border),
+        ("window.border", spec.border),
     ];
     let colors: serde_json::Map<String, serde_json::Value> = pairs
         .iter()
-        .map(|(k, v)| ((*k).to_string(), serde_json::Value::String((*v).to_string())))
+        .map(|(k, v)| {
+            (
+                (*k).to_string(),
+                serde_json::Value::String((*v).to_string()),
+            )
+        })
         .collect();
 
     serde_json::json!({
         "is_default": false,
-        "name": name,
-        "mode": mode,
+        "name": spec.name,
+        "mode": spec.mode,
         "colors": colors,
     })
 }
@@ -540,6 +364,7 @@ fn make_theme(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openlogi_ui::de_style::parse_kdeglobals;
 
     #[test]
     fn parses_kdeglobals_nord_and_breeze_palettes() {
@@ -571,7 +396,17 @@ AccentColor=146,110,228
         let json = build_de_themes_json();
         let parsed: serde_json::Value =
             serde_json::from_str(&json).expect("DE themes JSON must be valid");
-        let themes = parsed["themes"].as_array().expect("must contain themes array");
-        assert_eq!(themes.len(), 8);
+        let themes = parsed["themes"]
+            .as_array()
+            .expect("must contain themes array");
+        assert_eq!(themes.len(), 10);
+    }
+
+    #[test]
+    fn windows_defaults_to_fluent_pair() {
+        assert_eq!(
+            default_theme_pair(DesktopEnvironment::Windows),
+            (WINDOWS_FLUENT_LIGHT, WINDOWS_FLUENT_DARK)
+        );
     }
 }

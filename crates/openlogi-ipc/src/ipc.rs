@@ -187,7 +187,11 @@ pub use succession::Identity;
 ///      profile and M1–M3/MR. `Capabilities::change_host` appended after
 ///      them — `0x1814` ChangeHost without `0x1815` HostsInfo.
 ///      `Action::HoldModifier` appended for bare-modifier holds.
-pub const PROTOCOL_VERSION: u32 = 46;
+/// v47: `StandaloneDevice::battery` appended so Bluetooth headsets report
+///      live battery readings over IPC; `NoticeKind::BluetoothConnected`
+///      appended for the overlay's Bluetooth device popup with battery and
+///      active A2DP codec.
+pub const PROTOCOL_VERSION: u32 = 47;
 
 /// Environment variable through which the agent hands a supervised helper the
 /// run token it will serve, so the helper knows which agent it belongs to
@@ -872,6 +876,16 @@ pub enum NoticeKind {
         kind: DeviceKind,
         /// The reading that made the battery low.
         battery: BatteryInfo,
+    },
+    /// A Bluetooth audio device connected, carrying its live battery reading
+    /// and active A2DP codec (e.g. `"LDAC"`, `"aptX HD"`, `"AAC"`, `"SBC"`).
+    BluetoothConnected {
+        /// Human-readable device name.
+        name: String,
+        /// Current battery reading, if reported by the OS Bluetooth stack.
+        battery: Option<BatteryInfo>,
+        /// Short label of the active/effective A2DP codec, if known.
+        codec: Option<String>,
     },
 }
 

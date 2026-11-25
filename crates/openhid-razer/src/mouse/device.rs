@@ -11,13 +11,12 @@ pub const RAZER_MOUSE_DRIVER_ID: &str = "razer-mouse";
 /// Convert a discovered Razer USB/2.4GHz mouse into OpenHID/BT's [`StandaloneDevice`].
 #[must_use]
 pub fn standalone_device_from_razer_mouse(mouse: &DiscoveredRazerMouse) -> StandaloneDevice {
-    let display_name = if mouse.model.model_id == "razer-mouse-generic"
-        && !mouse.os_name.trim().is_empty()
-    {
-        mouse.os_name.clone()
-    } else {
-        mouse.model.marketing_name.to_string()
-    };
+    let display_name =
+        if mouse.model.model_id == "razer-mouse-generic" && !mouse.os_name.trim().is_empty() {
+            mouse.os_name.clone()
+        } else {
+            mouse.model.marketing_name.to_string()
+        };
 
     let identity = mouse
         .serial_number
@@ -52,5 +51,6 @@ pub fn standalone_device_from_razer_mouse(mouse: &DiscoveredRazerMouse) -> Stand
         light_capabilities: None,
         driver_id: RAZER_MOUSE_DRIVER_ID.to_string(),
         registry_model_id: Some(mouse.model.model_id.to_string()),
+        battery: None,
     }
 }

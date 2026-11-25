@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 axwatch = { workspace = true }
+openhid-bt-audio = { path = "../openhid-bt-audio" }
 openlogi-core = { path = "../openlogi-core", features = ["worker"] }
 openlogi-flow = { path = "../openlogi-flow" }
 openlogi-inject = { path = "../openlogi-inject" }

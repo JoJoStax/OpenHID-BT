@@ -6101,6 +6101,7 @@ dependencies = [
  "futures-lite",
  "gethostname",
  "image",
+ "openhid-bt-audio",
  "openhid-qcy",
  "openlogi-core",
  "openlogi-device",
