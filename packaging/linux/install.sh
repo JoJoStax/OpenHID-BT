@@ -1,10 +1,10 @@
 #!/bin/sh
-# Install an OpenLogi Linux release package, or install a local release build
+# Install an OpenHID/BT Linux release package, or install a local release build
 # from a repository checkout. This script intentionally uses POSIX /bin/sh.
 
 set -eu
 
-REPOSITORY=AprilNEA/OpenLogi
+REPOSITORY=JoJoStax/OpenHID-BT
 GITHUB_URL=https://github.com
 RELEASES_URL="${GITHUB_URL}/${REPOSITORY}/releases"
 # Public trust anchor for release package signatures. Keep this in sync with
@@ -42,7 +42,7 @@ Usage:
   $0 [OPTIONS]
   $0 --from-source [--prefix PREFIX] [OPTIONS]
 
-Install the latest OpenLogi release package for this Linux distribution.
+Install the latest OpenHID/BT release package for this Linux distribution.
 Release packages are downloaded from GitHub, authenticated with the embedded
 minisign public key, and verified against the exact entry in SHA256SUMS before
 the package manager is invoked with sudo. The minisign command is required.
@@ -297,7 +297,7 @@ start_agent() {
     return 0
   fi
   if ! command -v systemctl >/dev/null 2>&1; then
-    printf '%s\n' "systemctl is unavailable; the OpenLogi agent was not started." >&2
+    printf '%s\n' "systemctl is unavailable; the OpenHID/BT agent was not started." >&2
     return 0
   fi
 
@@ -305,7 +305,7 @@ start_agent() {
   if systemctl --user enable --now openlogi-agent.service; then
     printf '%s\n' "Enabled and started openlogi-agent.service for the current user."
   else
-    printf '%s\n' "OpenLogi installed, but the user agent could not be started." >&2
+    printf '%s\n' "OpenHID/BT installed, but the user agent could not be started." >&2
     printf '%s\n' "Try: systemctl --user enable --now openlogi-agent.service" >&2
   fi
 }
@@ -331,7 +331,7 @@ install_release() {
   CHECK_PATH="${TEMP_DIR}/SHA256SUMS.selected"
   RELEASE_DOWNLOAD_URL="${RELEASES_URL}/download/${RELEASE_TAG}"
 
-  printf 'Downloading OpenLogi %s for %s (%s)...\n' \
+  printf 'Downloading OpenHID/BT %s for %s (%s)...\n' \
     "$VERSION" "$PACKAGE_ARCH" "$PACKAGE_MANAGER"
   curl_download "$PACKAGE_PATH" "${RELEASE_DOWNLOAD_URL}/${PACKAGE_NAME}"
   curl_download "$SIGNATURE_PATH" "${RELEASE_DOWNLOAD_URL}/${PACKAGE_NAME}.minisig"
@@ -359,7 +359,7 @@ install_release() {
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '%s\n' "Dry run complete; no package was installed."
   else
-    printf '%s\n' "OpenLogi ${VERSION} installed. Run 'openlogi-desktop' to start the GUI."
+    printf '%s\n' "OpenHID/BT ${VERSION} installed. Run 'openlogi-desktop' to start the GUI."
   fi
 }
 
@@ -453,7 +453,7 @@ install_source() {
   if [ "$DRY_RUN" -eq 1 ]; then
     printf '%s\n' "Dry run complete; no files were installed."
   else
-    printf '%s\n' "OpenLogi installed from target/release. Run 'openlogi-desktop' to start the GUI."
+    printf '%s\n' "OpenHID/BT installed from target/release. Run 'openlogi-desktop' to start the GUI."
   fi
 }
 

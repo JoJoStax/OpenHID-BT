@@ -54,12 +54,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "AprilNEA"
-            VALUE "FileDescription", "OpenLogi Background Agent"
+            VALUE "CompanyName", "JoJoStax"
+            VALUE "FileDescription", "OpenHID/BT Background Agent"
             VALUE "FileVersion", "{version}"
-            VALUE "InternalName", "openlogi-agent"
-            VALUE "OriginalFilename", "openlogi-agent.exe"
-            VALUE "ProductName", "OpenLogi"
+            VALUE "InternalName", "openhid-agent"
+            VALUE "OriginalFilename", "openhid-agent.exe"
+            VALUE "ProductName", "OpenHID/BT"
             VALUE "ProductVersion", "{version}"
         END
     END

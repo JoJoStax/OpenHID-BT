@@ -55,12 +55,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "AprilNEA"
-            VALUE "FileDescription", "OpenLogi Actions Ring Overlay"
+            VALUE "CompanyName", "JoJoStax"
+            VALUE "FileDescription", "OpenHID/BT Overlay"
             VALUE "FileVersion", "{version}"
-            VALUE "InternalName", "openlogi-overlay"
-            VALUE "OriginalFilename", "openlogi-overlay.exe"
-            VALUE "ProductName", "OpenLogi"
+            VALUE "InternalName", "openhid-overlay"
+            VALUE "OriginalFilename", "openhid-overlay.exe"
+            VALUE "ProductName", "OpenHID/BT"
             VALUE "ProductVersion", "{version}"
         END
     END

@@ -40,7 +40,7 @@
 
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription};
 use gpui_updater::{
-    EngineConfig, StaticManifestSource, UpdateStatus, Updater, Verification, Version,
+    EngineConfig, GitHubSource, StaticManifestSource, UpdateStatus, Updater, Verification, Version,
 };
 use gpui_updater_sparkle::{SparkleDriver, SparkleOptions, StagedUpdatePolicy};
 use openlogi_core::config::AppSettings;
@@ -48,12 +48,15 @@ use openlogi_core::update_feed::UpdateChannel;
 
 use crate::state::AppState;
 
-/// The update host, embedded at build time by the release workflow. A build
-/// without one reads the official host. So does a build with an empty one,
-/// which is what an unsigned CI build gets.
-const UPDATE_BASE_URL: &str = match option_env!("OPENLOGI_UPDATE_BASE_URL") {
-    Some(url) if !url.is_empty() => url,
-    _ => "https://updates.openlogi.org",
+/// GitHub repository owning OpenHID/BT releases.
+const GITHUB_OWNER: &str = "JoJoStax";
+const GITHUB_REPO: &str = "OpenHID-BT";
+
+/// Optional static manifest host embedded at build time. When unset or empty,
+/// the built-in updater checks GitHub Releases on `JoJoStax/OpenHID-BT`.
+const UPDATE_BASE_URL: Option<&str> = match option_env!("OPENHID_UPDATE_BASE_URL") {
+    Some(url) if !url.is_empty() => Some(url),
+    _ => None,
 };
 
 /// The channel the shared updater follows this launch, as [`install`]
@@ -80,13 +83,12 @@ pub(crate) fn followed_channel(settings: Option<&AppSettings>) -> UpdateChannel 
     )
 }
 
-/// Host of the compiled update host URL, without credentials or path data.
-///
-/// Every channel's manifest, and the release bundle's Sparkle feed
-/// (`SUFeedURL`), live on this host: the app and `xtask macos package` both
-/// read it from `OPENLOGI_UPDATE_BASE_URL`.
+/// Host of the configured update source, without credentials or path data.
 pub(crate) fn manifest_host() -> Result<String, url::ParseError> {
-    manifest_host_from_url(UPDATE_BASE_URL)
+    match UPDATE_BASE_URL {
+        Some(url) => manifest_host_from_url(url),
+        None => manifest_host_from_url("https://api.github.com"),
+    }
 }
 
 fn manifest_host_from_url(manifest_url: &str) -> Result<String, url::ParseError> {
@@ -97,8 +99,10 @@ fn manifest_host_from_url(manifest_url: &str) -> Result<String, url::ParseError>
 }
 
 /// Base64 minisign public key, embedded at build time by the release workflow.
-/// Absent in local/dev builds, which then fail closed (see [`new_entity`]).
-const MINISIGN_PUBLIC_KEY: Option<&str> = option_env!("OPENLOGI_UPDATE_MINISIGN_PUBLIC_KEY");
+/// When present, [`Verification::Strict`] is enforced; otherwise
+/// [`Verification::BestEffort`] allows verifying whatever checksum/signature a
+/// GitHub Release publishes.
+const MINISIGN_PUBLIC_KEY: Option<&str> = option_env!("OPENHID_UPDATE_MINISIGN_PUBLIC_KEY");
 
 /// App-global handle to the shared updater entity.
 #[derive(Clone)]
@@ -116,35 +120,39 @@ struct UpdaterObserver(
 
 impl Global for UpdaterObserver {}
 
-/// Build an updater entity on the built-in engine, for this app's static
-/// update manifest and running version. The shared entity [`install`]
-/// publishes prefers Sparkle; this one is for a view opened without it.
-///
-/// The asset is matched by platform metadata and, under
-/// [`Verification::Strict`], verified against both the manifest's SHA-256 and
-/// a minisign signature made with [`MINISIGN_PUBLIC_KEY`]. Release builds
-/// embed that key and update normally. A build without it (local/dev) fails
-/// closed: `check` returns an error rather than installing an unverified
-/// artifact.
+/// Build an updater entity on the built-in engine, checking `JoJoStax/OpenHID-BT`
+/// GitHub Releases (or a custom `OPENHID_UPDATE_BASE_URL` static manifest).
 pub fn new_entity(cx: &mut App) -> Entity<Updater> {
     let channel = channel_in_use(cx);
     cx.new(|cx| engine_updater(channel, cx))
 }
 
 fn engine_updater(channel: UpdateChannel, cx: &mut Context<Updater>) -> Updater {
-    let source = StaticManifestSource::new(channel.manifest_url(UPDATE_BASE_URL))
-        .os(std::env::consts::OS)
-        .arch(release_arch())
-        .format(release_format());
     #[expect(
         clippy::expect_used,
         reason = "CARGO_PKG_VERSION is cargo-provided and always valid semver"
     )]
     let version = Version::parse(env!("CARGO_PKG_VERSION")).expect("valid embedded version");
-    let mut config = EngineConfig::new(version).verification(Verification::Strict);
+    let mut config = EngineConfig::new(version);
     if let Some(key) = minisign_public_key() {
-        config = config.minisign_public_key(key);
+        config = config
+            .verification(Verification::Strict)
+            .minisign_public_key(key);
+    } else {
+        config = config.verification(Verification::BestEffort);
     }
+
+    if let Some(base_url) = UPDATE_BASE_URL {
+        let source = StaticManifestSource::new(channel.manifest_url(base_url))
+            .os(std::env::consts::OS)
+            .arch(release_arch())
+            .format(release_format());
+        return Updater::new(source, config, cx);
+    }
+
+    let source = GitHubSource::new(GITHUB_OWNER, GITHUB_REPO)
+        .asset_patterns(github_asset_patterns())
+        .include_prereleases(channel != UpdateChannel::Stable);
     Updater::new(source, config, cx)
 }
 
@@ -166,10 +174,16 @@ fn release_arch() -> &'static str {
 fn release_format() -> &'static str {
     match std::env::consts::OS {
         "macos" => "dmg",
-        // Matches the `format` field `xtask release latest-json` emits for the
-        // per-arch MSIs, which gpui-updater applies via its staged msiexec flow.
         "windows" => "msi",
-        _ => "tar.gz",
+        _ => "AppImage",
+    }
+}
+
+fn github_asset_patterns() -> Vec<String> {
+    match std::env::consts::OS {
+        "windows" => vec![".msi".to_string()],
+        "macos" => vec![".dmg".to_string()],
+        _ => vec![".AppImage".to_string()],
     }
 }
 

@@ -114,12 +114,12 @@ pub(super) fn permissions_page(view: Entity<SettingsView>, has_camera: bool) -> 
 /// the udev rules, reload them, and reconnect the device.
 #[cfg(target_os = "linux")]
 const DEVICE_ACCESS_GUIDE_URL: &str =
-    "https://openlogi.org/docs/troubleshooting#udev-rules-do-not-grant-mouse-input-access";
+    "https://github.com/JoJoStax/OpenHID-BT/blob/master/docs/INSTALL-linux.md";
 
 /// The same fix from inside a Flatpak, which has to run on the host.
 #[cfg(target_os = "linux")]
 const FLATPAK_GUIDE_URL: &str =
-    "https://openlogi.org/docs/troubleshooting#a-flatpak-install-shows-no-devices";
+    "https://github.com/JoJoStax/OpenHID-BT/blob/master/docs/INSTALL-linux.md";
 
 /// The Linux "Grant access…" run: the udev rules installed through pkexec.
 #[cfg(target_os = "linux")]

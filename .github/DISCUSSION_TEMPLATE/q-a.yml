@@ -6,10 +6,10 @@ body:
 
         Wrong place?
 
-        - **Something is broken:** use the [bug form](https://github.com/AprilNEA/OpenLogi/issues/new?template=bug_report.yml).
-        - **A device is not detected, or you want a device supported:** use the [device form](https://github.com/AprilNEA/OpenLogi/issues/new?template=device_support.yml).
-        - **A feature idea:** post it in [Ideas](https://github.com/AprilNEA/OpenLogi/discussions/new?category=ideas).
-        - **A security issue:** report it [privately](https://github.com/AprilNEA/OpenLogi/security/advisories/new).
+        - **Something is broken:** use the [bug form](https://github.com/JoJoStax/OpenHID-BT/issues/new?template=bug_report.yml).
+        - **A device is not detected, or you want a device supported:** use the [device form](https://github.com/JoJoStax/OpenHID-BT/issues/new?template=device_support.yml).
+        - **A feature idea:** post it in [Ideas](https://github.com/JoJoStax/OpenHID-BT/discussions/new?category=ideas).
+        - **A security issue:** report it [privately](https://github.com/JoJoStax/OpenHID-BT/security/advisories/new).
 
         Device questions are faster to answer when **Logi Options+** is not running, because the two apps compete for HID++ access.
 
@@ -18,7 +18,7 @@ body:
     attributes:
       label: Pre-flight checklist
       options:
-        - label: I searched [existing discussions](https://github.com/AprilNEA/OpenLogi/discussions) and the [docs](https://github.com/AprilNEA/OpenLogi/tree/master/docs).
+        - label: I searched [existing discussions](https://github.com/JoJoStax/OpenHID-BT/discussions) and the [docs](https://github.com/JoJoStax/OpenHID-BT/tree/master/docs).
           required: true
 
   - type: textarea
@@ -43,8 +43,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: OpenLogi version
-      description: GUI → About window, or run `openlogi --version`. Leave empty if you have not installed OpenLogi yet.
+      label: OpenHID/BT version
+      description: GUI → About window, or run `openlogi --version`. Leave empty if you have not installed OpenHID/BT yet.
       placeholder: e.g. 0.8.20
 
   - type: input

@@ -363,8 +363,8 @@ const OPENLOGI_THEME_JSON: &str = include_str!("../../themes/openlogi.json");
 include!(concat!(env!("OUT_DIR"), "/builtin_themes.rs"));
 
 /// The default brand theme names — slots [`apply_from_settings`] falls back to.
-pub const OPENLOGI_LIGHT: &str = "OpenLogi Light";
-pub const OPENLOGI_DARK: &str = "OpenLogi Dark";
+pub const OPENLOGI_LIGHT: &str = "OpenHID/BT Light";
+pub const OPENLOGI_DARK: &str = "OpenHID/BT Dark";
 
 /// Register every bundled theme into the [`ThemeRegistry`]. Call once at
 /// startup, after `gpui_kit::init` (which seeds the registry global). Our

@@ -261,7 +261,7 @@ fn notify_data(hwnd: HWND) -> NOTIFYICONDATAW {
     nid.hWnd = hwnd;
     nid.uID = 1;
     nid.uFlags = NIF_TIP;
-    let tip = wide("OpenLogi");
+    let tip = wide("OpenHID/BT");
     nid.szTip[..tip.len()].copy_from_slice(&tip);
     nid
 }
@@ -441,7 +441,10 @@ fn gui_pids() -> Vec<u32> {
 /// which `eq_ignore_ascii_case` would accept, and the dev target dir holds
 /// both. Windows reports image names with their on-disk case, so this holds.
 fn is_gui_process_name(name: &str) -> bool {
-    name == "OpenLogi.exe" || name.eq_ignore_ascii_case("openlogi-desktop.exe")
+    name.eq_ignore_ascii_case("OpenHID-BT.exe")
+        || name.eq_ignore_ascii_case("openhid-desktop.exe")
+        || name == "OpenLogi.exe"
+        || name.eq_ignore_ascii_case("openlogi-desktop.exe")
 }
 
 /// Bring the first visible top-level window owned by one of `pids` to the
@@ -494,10 +497,15 @@ fn spawn_gui() {
     // there resolves to the CLI and would launch it. Probing the unambiguous
     // `openlogi-desktop.exe` first avoids that; the installed layout has only
     // `OpenLogi.exe` and falls through to it.
-    let gui = ["openlogi-desktop.exe", "OpenLogi.exe"]
-        .iter()
-        .map(|name| dir.join(name))
-        .find(|p| p.exists());
+    let gui = [
+        "openhid-desktop.exe",
+        "OpenHID-BT.exe",
+        "openlogi-desktop.exe",
+        "OpenLogi.exe",
+    ]
+    .iter()
+    .map(|name| dir.join(name))
+    .find(|p| p.exists());
     let Some(gui) = gui else {
         warn!(dir = %dir.display(), "no GUI binary found next to the agent");
         return;

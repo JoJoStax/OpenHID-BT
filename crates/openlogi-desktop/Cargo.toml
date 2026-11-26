@@ -87,16 +87,16 @@ tempfile = "3.27.0"
 tokio = { workspace = true, features = ["test-util"] }
 
 [package.metadata.bundle]
-name = "OpenLogi"
+name = "OpenHID/BT"
 identifier = "org.openlogi.openlogi"
 # No `version` override — cargo-bundle falls back to the crate version, which
 # is workspace-unified. A literal here goes stale the moment release-plz bumps.
 category = "public.app-category.utilities"
-short_description = "Lightweight local-first companion for Logitech HID++ peripherals."
+short_description = "Universal local-first companion for HID and Bluetooth peripherals."
 long_description = """\
-OpenLogi talks to Logitech HID++ mice and keyboards directly — no \
-cloud account, no telemetry, no auto-update poller. Plain TOML config, \
-single binary; device renders are fetched on demand on first launch.
+OpenHID/BT talks to HID++ mice, keyboards, Razer devices, and Bluetooth \
+headsets directly — no cloud account, no telemetry. Plain TOML config; \
+device renders are fetched on demand on first launch.
 """
 icon = ["icon/AppIcon.icns"]
 resources = ["assets/**/*"]

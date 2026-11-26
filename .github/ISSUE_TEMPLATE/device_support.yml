@@ -6,11 +6,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        OpenLogi speaks HID++ — the diagnostic output below tells us exactly what
+        OpenHID/BT speaks HID++ — the diagnostic output below tells us exactly what
         your device reports, which is what we need to add or fix support.
 
-        OpenLogi works with Logi Bolt and Unifying receivers, Bluetooth, and wired
-        connections ([device list](https://github.com/AprilNEA/OpenLogi#devices)).
+        OpenHID/BT works with Logi Bolt and Unifying receivers, Bluetooth, and wired
+        connections ([device list](https://github.com/JoJoStax/OpenHID-BT#devices)).
 
   - type: checkboxes
     id: preflight

@@ -89,7 +89,7 @@ pub fn set_icon(icon: AppIcon) {
         };
         TRAY.with_borrow(|state| {
             if let Some(state) = state.as_ref() {
-                status_item::set_png_icon(&state.item, mtm, glyph(icon), "OpenLogi");
+                status_item::set_png_icon(&state.item, mtm, glyph(icon), "OpenHID/BT");
             }
         });
     });
@@ -353,7 +353,7 @@ fn install_session_observer(gate: Arc<ActivityGate>) -> Retained<SessionTarget> 
 fn install_status_item(mtm: MainThreadMarker, app_icon: AppIcon) {
     let target = MenuTarget::new(mtm);
     let status_item = status_item::create_status_item();
-    status_item::set_png_icon(&status_item, mtm, glyph(app_icon), "OpenLogi");
+    status_item::set_png_icon(&status_item, mtm, glyph(app_icon), "OpenHID/BT");
     let menu = build_menu(mtm, &target);
     status_item.setMenu(Some(&menu));
     TRAY.set(Some(TrayState {

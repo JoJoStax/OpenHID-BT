@@ -72,12 +72,10 @@ pub const APP_NAME: &str = "OpenHID/BT";
 
 /// The GUI's executable, as cargo builds it and as the macOS bundle and the
 /// Linux packages ship it. The helpers' executables are [`Helper::executable`].
-pub const GUI_EXECUTABLE: &str = "openlogi-desktop";
+pub const GUI_EXECUTABLE: &str = "openhid-desktop";
 
-/// The CLI's executable — the command users type, so it never changes. The
-/// Windows installer ships the GUI under the same name in another case
-/// (`OpenLogi.exe`), which the case-insensitive match below covers.
-pub const CLI_EXECUTABLE: &str = "openlogi";
+/// The CLI's executable.
+pub const CLI_EXECUTABLE: &str = "openhid";
 
 /// `name`'s dev-channel counterpart, the way [`dev_id`] is for identifiers:
 /// what System Settings shows for a local build's bundle, and the directory a
@@ -135,8 +133,8 @@ impl Helper {
     #[must_use]
     pub const fn executable(self) -> &'static str {
         match self {
-            Self::Agent => "openlogi-agent",
-            Self::Overlay => "openlogi-overlay",
+            Self::Agent => "openhid-agent",
+            Self::Overlay => "openhid-overlay",
         }
     }
 
@@ -221,6 +219,7 @@ pub fn is_dev_id(id: &str) -> bool {
 pub fn is_openlogi_foreground_id(id: &str) -> bool {
     const WINDOWS_SUFFIX: &str = ".exe";
     let executables = [
+        "OpenHID-BT",
         CLI_EXECUTABLE,
         GUI_EXECUTABLE,
         Helper::Agent.executable(),
@@ -398,32 +397,32 @@ mod tests {
         // still found, after the current layouts.
         assert_eq!(
             Helper::Agent.executable_candidates()[2],
-            "Contents/Library/LoginItems/OpenLogiAgent.app/Contents/MacOS/openlogi-agent"
+            "Contents/Library/LoginItems/OpenLogiAgent.app/Contents/MacOS/openhid-agent"
         );
     }
 
     #[test]
     fn a_helper_bundle_root_is_three_levels_above_its_executable() {
         let packaged = Path::new(
-            "/Applications/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent.app/Contents/MacOS/openlogi-agent",
+            "/Applications/OpenHID-BT.app/Contents/Library/LoginItems/OpenHID/BT Agent.app/Contents/MacOS/openhid-agent",
         );
         assert_eq!(
             helper_bundle_root(packaged),
             Some(Path::new(
-                "/Applications/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent.app"
+                "/Applications/OpenHID-BT.app/Contents/Library/LoginItems/OpenHID/BT Agent.app"
             ))
         );
         let dev = Path::new(
-            "/Users/me/OpenLogi/target/dev/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent Dev.app/Contents/MacOS/openlogi-agent",
+            "/Users/me/OpenHID-BT/target/dev/OpenHID-BT.app/Contents/Library/LoginItems/OpenHID/BT Agent Dev.app/Contents/MacOS/openhid-agent",
         );
         assert_eq!(
             helper_bundle_root(dev),
             Some(Path::new(
-                "/Users/me/OpenLogi/target/dev/OpenLogi.app/Contents/Library/LoginItems/OpenLogi Agent Dev.app"
+                "/Users/me/OpenHID-BT/target/dev/OpenHID-BT.app/Contents/Library/LoginItems/OpenHID/BT Agent Dev.app"
             ))
         );
         assert_eq!(
-            helper_bundle_root(Path::new("target/debug/openlogi-agent")),
+            helper_bundle_root(Path::new("target/debug/openhid-agent")),
             None
         );
     }
@@ -458,13 +457,16 @@ mod tests {
         // Windows reports a lower-cased executable path; a dev build runs the
         // cargo artifact out of `target/`.
         assert!(is_openlogi_foreground_id(
-            r"c:\program files\openlogi\openlogi.exe"
+            r"c:\program files\openhid-bt\openhid-bt.exe"
         ));
         assert!(is_openlogi_foreground_id(
-            r"c:\program files\openlogi\openlogi-agent.exe"
+            r"c:\program files\openhid-bt\openhid.exe"
         ));
         assert!(is_openlogi_foreground_id(
-            r"c:\src\openlogi\target\debug\openlogi-desktop.exe"
+            r"c:\program files\openhid-bt\openhid-agent.exe"
+        ));
+        assert!(is_openlogi_foreground_id(
+            r"c:\src\openhid-bt\target\debug\openhid-desktop.exe"
         ));
     }
 

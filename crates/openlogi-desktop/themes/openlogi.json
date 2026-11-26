@@ -1,12 +1,12 @@
 {
   "$schema": "https://github.com/longbridge/gpui-component/raw/refs/heads/main/.theme-schema.json",
-  "name": "OpenLogi",
-  "author": "OpenLogi",
-  "url": "https://github.com/AprilNEA/OpenLogi",
+  "name": "OpenHID/BT",
+  "author": "JoJoStax",
+  "url": "https://github.com/JoJoStax/OpenHID-BT",
   "themes": [
     {
       "is_default": true,
-      "name": "OpenLogi Light",
+      "name": "OpenHID/BT Light",
       "mode": "light",
       "colors": {
         "accent.background": "#3b82f6",
@@ -110,7 +110,7 @@
     },
     {
       "is_default": true,
-      "name": "OpenLogi Dark",
+      "name": "OpenHID/BT Dark",
       "mode": "dark",
       "colors": {
         "accent.background": "#2563eb",

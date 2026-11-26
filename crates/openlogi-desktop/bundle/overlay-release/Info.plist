@@ -4,9 +4,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>OpenLogi Overlay</string>
+  <string>OpenHID/BT Overlay</string>
   <key>CFBundleDisplayName</key>
-  <string>OpenLogi Overlay</string>
+  <string>OpenHID/BT Overlay</string>
   <key>CFBundleExecutable</key>
   <string>openlogi-overlay</string>
   <key>CFBundleIconFile</key>

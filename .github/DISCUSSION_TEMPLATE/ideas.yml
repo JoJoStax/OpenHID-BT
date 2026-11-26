@@ -6,14 +6,14 @@ body:
 
         When an idea becomes planned work, a maintainer links the tracking issue and closes the discussion.
 
-        Want support for a specific device? Use the [device form](https://github.com/AprilNEA/OpenLogi/issues/new?template=device_support.yml) instead. It collects the diagnostic output that device support needs.
+        Want support for a specific device? Use the [device form](https://github.com/JoJoStax/OpenHID-BT/issues/new?template=device_support.yml) instead. It collects the diagnostic output that device support needs.
 
   - type: checkboxes
     id: preflight
     attributes:
       label: Pre-flight checklist
       options:
-        - label: I searched [Ideas](https://github.com/AprilNEA/OpenLogi/discussions/categories/ideas), [open issues](https://github.com/AprilNEA/OpenLogi/issues), and the [feature list](https://github.com/AprilNEA/OpenLogi#features).
+        - label: I searched [Ideas](https://github.com/JoJoStax/OpenHID-BT/discussions/categories/ideas), [open issues](https://github.com/JoJoStax/OpenHID-BT/issues), and the [feature list](https://github.com/JoJoStax/OpenHID-BT#features).
           required: true
 
   - type: textarea
@@ -28,7 +28,7 @@ body:
     id: idea
     attributes:
       label: Idea
-      description: What would you like OpenLogi to do?
+      description: What would you like OpenHID/BT to do?
     validations:
       required: true
 

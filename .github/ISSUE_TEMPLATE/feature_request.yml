@@ -14,7 +14,7 @@ body:
     attributes:
       label: Pre-flight checklist
       options:
-        - label: I searched existing issues and the [feature list](https://github.com/AprilNEA/OpenLogi#features), and this isn't already supported or tracked.
+        - label: I searched existing issues and the [feature list](https://github.com/JoJoStax/OpenHID-BT#features), and this isn't already supported or tracked.
           required: true
 
   - type: textarea
@@ -29,7 +29,7 @@ body:
     id: solution
     attributes:
       label: Proposed solution
-      description: What would you like OpenLogi to do?
+      description: What would you like OpenHID/BT to do?
     validations:
       required: true
 

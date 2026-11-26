@@ -22,7 +22,8 @@ use std::process::Command;
 use std::{env, fs};
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=OPENLOGI_UPDATE_BASE_URL");
+    println!("cargo:rerun-if-env-changed=OPENHID_UPDATE_BASE_URL");
+    println!("cargo:rerun-if-env-changed=OPENHID_UPDATE_MINISIGN_PUBLIC_KEY");
     println!("cargo:rerun-if-env-changed=OPENLOGI_THEMES_DIR");
 
     // `rust_i18n::i18n!` in `main.rs` reads `../openlogi-ui/locales` at macro
@@ -99,12 +100,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "AprilNEA"
-            VALUE "FileDescription", "OpenLogi"
+            VALUE "CompanyName", "JoJoStax"
+            VALUE "FileDescription", "OpenHID/BT"
             VALUE "FileVersion", "{version}"
-            VALUE "InternalName", "openlogi-desktop"
-            VALUE "OriginalFilename", "OpenLogi.exe"
-            VALUE "ProductName", "OpenLogi"
+            VALUE "InternalName", "openhid-desktop"
+            VALUE "OriginalFilename", "OpenHID-BT.exe"
+            VALUE "ProductName", "OpenHID/BT"
             VALUE "ProductVersion", "{version}"
         END
     END

@@ -181,7 +181,7 @@ fn update_hero(updater: &Entity<Updater>, cx: &mut App) -> gpui::Div {
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child(concat!("OpenLogi ", env!("CARGO_PKG_VERSION"))),
+                                        .child(concat!("OpenHID/BT ", env!("CARGO_PKG_VERSION"))),
                                 )
                                 .children(pill.map(|tag| tag.small().rounded_full())),
                         )
@@ -251,9 +251,9 @@ fn installation_label(installation: Installation) -> gpui::SharedString {
     match installation {
         Installation::Detecting => tr!("updates.installation_detecting"),
         Installation::Detected(source) => match source {
-            InstallationSource::Homebrew(HomebrewCask::Official) => "Homebrew (openlogi)".into(),
+            InstallationSource::Homebrew(HomebrewCask::Official) => "Homebrew (openhid-bt)".into(),
             InstallationSource::Homebrew(HomebrewCask::Latest) => {
-                "Homebrew (openlogi@latest)".into()
+                "Homebrew (openhid-bt@latest)".into()
             }
             InstallationSource::LinuxPackage(LinuxPackage::Deb) => "DEB (dpkg)".into(),
             InstallationSource::LinuxPackage(LinuxPackage::Rpm) => "RPM".into(),
