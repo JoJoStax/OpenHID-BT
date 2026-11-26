@@ -260,7 +260,34 @@ fn rgb_alpha(hex: u32, alpha: f32) -> Hsla {
 }
 
 #[cfg(feature = "gpui")]
+struct PaletteSpec {
+    surface: (u32, f32),
+    border: (u32, f32),
+    title: u32,
+    detail: u32,
+    accent: u32,
+    track: u32,
+    badge_bg: u32,
+    badge_border: u32,
+    radius: f32,
+}
+
+#[cfg(feature = "gpui")]
 impl OverlayPalette {
+    fn from_spec(spec: PaletteSpec) -> Self {
+        Self {
+            surface: rgb_alpha(spec.surface.0, spec.surface.1),
+            border: rgb_alpha(spec.border.0, spec.border.1),
+            title: rgb_alpha(spec.title, 1.0),
+            detail: rgb_alpha(spec.detail, 1.0),
+            accent: rgb_alpha(spec.accent, 1.0),
+            track: rgb_alpha(spec.track, 1.0),
+            badge_bg: rgb_alpha(spec.badge_bg, 1.0),
+            badge_border: rgb_alpha(spec.badge_border, 1.0),
+            radius: px(spec.radius),
+        }
+    }
+
     /// Resolve the floating popup palette for the current OS / desktop
     /// environment and GPUI window appearance.
     #[must_use]
@@ -276,175 +303,151 @@ impl OverlayPalette {
     /// light/dark mode.
     #[must_use]
     pub fn for_env(env: DesktopEnvironment, is_dark: bool) -> Self {
-        match env {
-            DesktopEnvironment::Kde => {
-                if let Some(live) = read_kdeglobals_colors()
-                    && live.is_dark == is_dark
-                    && let (Some(surface), Some(border), Some(title), Some(detail), Some(accent)) = (
-                        parse_hex_color(&live.view_bg, 0.96),
-                        parse_hex_color(&live.border, 0.90),
-                        parse_hex_color(&live.window_fg, 1.0),
-                        parse_hex_color(&live.muted_fg, 1.0),
-                        parse_hex_color(&live.accent, 1.0),
-                    )
-                {
-                    let badge_bg = parse_hex_color(&live.button_bg, 0.92).unwrap_or(surface);
-                    return Self {
-                        surface,
-                        border,
-                        title,
-                        detail,
-                        accent,
-                        track: badge_bg,
-                        badge_bg,
-                        badge_border: border,
-                        radius: px(8.0),
-                    };
-                }
-                if is_dark {
-                    Self {
-                        surface: rgb_alpha(0x0029_2d32, 0.96),
-                        border: rgb_alpha(0x003b_4045, 0.95),
-                        title: rgb_alpha(0x00ef_f0f1, 1.0),
-                        detail: rgb_alpha(0x0093_9a9f, 1.0),
-                        accent: rgb_alpha(0x003d_aee9, 1.0),
-                        track: rgb_alpha(0x0031_363b, 1.0),
-                        badge_bg: rgb_alpha(0x0031_363b, 1.0),
-                        badge_border: rgb_alpha(0x0045_4c52, 1.0),
-                        radius: px(8.0),
-                    }
-                } else {
-                    Self {
-                        surface: rgb_alpha(0x00fc_fcfc, 0.97),
-                        border: rgb_alpha(0x00d5_d8dc, 1.0),
-                        title: rgb_alpha(0x0023_2629, 1.0),
-                        detail: rgb_alpha(0x005e_656b, 1.0),
-                        accent: rgb_alpha(0x003d_aee9, 1.0),
-                        track: rgb_alpha(0x00e3_e5e7, 1.0),
-                        badge_bg: rgb_alpha(0x00ef_f0f1, 1.0),
-                        badge_border: rgb_alpha(0x00d5_d8dc, 1.0),
-                        radius: px(8.0),
-                    }
-                }
-            }
-            DesktopEnvironment::Gnome => {
-                if is_dark {
-                    Self {
-                        surface: rgb_alpha(0x0030_3030, 0.96),
-                        border: rgb_alpha(0x0045_4545, 0.95),
-                        title: rgb_alpha(0x00ff_ffff, 1.0),
-                        detail: rgb_alpha(0x009a_9996, 1.0),
-                        accent: rgb_alpha(0x0035_84e4, 1.0),
-                        track: rgb_alpha(0x0038_3838, 1.0),
-                        badge_bg: rgb_alpha(0x003c_3c3c, 1.0),
-                        badge_border: rgb_alpha(0x0050_5050, 1.0),
-                        radius: px(12.0),
-                    }
-                } else {
-                    Self {
-                        surface: rgb_alpha(0x00fa_fafa, 0.97),
-                        border: rgb_alpha(0x00dc_dcdc, 1.0),
-                        title: rgb_alpha(0x001e_1e1e, 1.0),
-                        detail: rgb_alpha(0x005e_5c64, 1.0),
-                        accent: rgb_alpha(0x0035_84e4, 1.0),
-                        track: rgb_alpha(0x00e5_e5e5, 1.0),
-                        badge_bg: rgb_alpha(0x00eb_ebeb, 1.0),
-                        badge_border: rgb_alpha(0x00d5_d5d5, 1.0),
-                        radius: px(12.0),
-                    }
-                }
-            }
-            DesktopEnvironment::Hyprland => {
-                let accent = read_hyprland_accent()
-                    .and_then(|hex| parse_hex_color(&hex, 1.0))
-                    .unwrap_or_else(|| {
-                        if is_dark {
-                            rgb_alpha(0x0000_d2ff, 1.0)
-                        } else {
-                            rgb_alpha(0x0000_b4d8, 1.0)
-                        }
-                    });
-                if is_dark {
-                    Self {
-                        surface: rgb_alpha(0x0018_1825, 0.95),
-                        border: rgb_alpha(0x0031_3244, 0.95),
-                        title: rgb_alpha(0x00cd_d6f4, 1.0),
-                        detail: rgb_alpha(0x0093_99b2, 1.0),
-                        accent,
-                        track: rgb_alpha(0x001e_1e2e, 1.0),
-                        badge_bg: rgb_alpha(0x001e_1e2e, 1.0),
-                        badge_border: rgb_alpha(0x0045_475a, 1.0),
-                        radius: px(10.0),
-                    }
-                } else {
-                    Self {
-                        surface: rgb_alpha(0x00ef_f1f5, 0.96),
-                        border: rgb_alpha(0x00cc_d0da, 1.0),
-                        title: rgb_alpha(0x001e_1e2e, 1.0),
-                        detail: rgb_alpha(0x005c_5f77, 1.0),
-                        accent,
-                        track: rgb_alpha(0x00dc_e0e8, 1.0),
-                        badge_bg: rgb_alpha(0x00e6_e9ef, 1.0),
-                        badge_border: rgb_alpha(0x00cc_d0da, 1.0),
-                        radius: px(10.0),
-                    }
-                }
-            }
-            DesktopEnvironment::Windows => {
-                if is_dark {
-                    Self {
-                        surface: rgb_alpha(0x002c_2c2c, 0.96),
-                        border: rgb_alpha(0x003d_3d3d, 0.95),
-                        title: rgb_alpha(0x00ff_ffff, 1.0),
-                        detail: rgb_alpha(0x00c5_c5c5, 1.0),
-                        accent: rgb_alpha(0x004c_c2ff, 1.0),
-                        track: rgb_alpha(0x0038_3838, 1.0),
-                        badge_bg: rgb_alpha(0x0038_3838, 1.0),
-                        badge_border: rgb_alpha(0x004d_4d4d, 1.0),
-                        radius: px(8.0),
-                    }
-                } else {
-                    Self {
-                        surface: rgb_alpha(0x00f9_f9f9, 0.97),
-                        border: rgb_alpha(0x00e5_e5e5, 1.0),
-                        title: rgb_alpha(0x001a_1a1a, 1.0),
-                        detail: rgb_alpha(0x005c_5c5c, 1.0),
-                        accent: rgb_alpha(0x0000_67c0, 1.0),
-                        track: rgb_alpha(0x00e5_e5e5, 1.0),
-                        badge_bg: rgb_alpha(0x00f3_f3f3, 1.0),
-                        badge_border: rgb_alpha(0x00db_dbdb, 1.0),
-                        radius: px(8.0),
-                    }
-                }
-            }
-            DesktopEnvironment::Other => {
-                if is_dark {
-                    Self {
-                        surface: rgb_alpha(0x001c_1c20, 0.95),
-                        border: rgb_alpha(0x0033_333b, 0.92),
-                        title: rgb_alpha(0x00f5_f5f7, 1.0),
-                        detail: rgb_alpha(0x00a1_a1aa, 1.0),
-                        accent: crate::color::accent(),
-                        track: rgb_alpha(0x002b_2b33, 1.0),
-                        badge_bg: rgb_alpha(0x0027_272e, 1.0),
-                        badge_border: rgb_alpha(0x003b_3b45, 1.0),
-                        radius: px(14.0),
-                    }
-                } else {
-                    Self {
-                        surface: rgb_alpha(0x00ff_ffff, 0.97),
-                        border: rgb_alpha(0x00d9_d9e0, 1.0),
-                        title: rgb_alpha(0x001a_1a1d, 1.0),
-                        detail: rgb_alpha(0x006b_6b73, 1.0),
-                        accent: crate::color::accent(),
-                        track: rgb_alpha(0x00e4_e4ea, 1.0),
-                        badge_bg: rgb_alpha(0x00f4_f4f6, 1.0),
-                        badge_border: rgb_alpha(0x00d9_d9e0, 1.0),
-                        radius: px(14.0),
-                    }
-                }
-            }
+        if env == DesktopEnvironment::Kde
+            && let Some(live) = read_kdeglobals_colors()
+            && live.is_dark == is_dark
+            && let (Some(surface), Some(border), Some(title), Some(detail), Some(accent)) = (
+                parse_hex_color(&live.view_bg, 0.96),
+                parse_hex_color(&live.border, 0.90),
+                parse_hex_color(&live.window_fg, 1.0),
+                parse_hex_color(&live.muted_fg, 1.0),
+                parse_hex_color(&live.accent, 1.0),
+            )
+        {
+            let badge_bg = parse_hex_color(&live.button_bg, 0.92).unwrap_or(surface);
+            return Self {
+                surface,
+                border,
+                title,
+                detail,
+                accent,
+                track: badge_bg,
+                badge_bg,
+                badge_border: border,
+                radius: px(8.0),
+            };
         }
+
+        let spec = match (env, is_dark) {
+            (DesktopEnvironment::Kde, true) => PaletteSpec {
+                surface: (0x0029_2d32, 0.96),
+                border: (0x003b_4045, 0.95),
+                title: 0x00ef_f0f1,
+                detail: 0x0093_9a9f,
+                accent: 0x003d_aee9,
+                track: 0x0031_363b,
+                badge_bg: 0x0031_363b,
+                badge_border: 0x0045_4c52,
+                radius: 8.0,
+            },
+            (DesktopEnvironment::Kde, false) => PaletteSpec {
+                surface: (0x00fc_fcfc, 0.97),
+                border: (0x00d5_d8dc, 1.0),
+                title: 0x0023_2629,
+                detail: 0x005e_656b,
+                accent: 0x003d_aee9,
+                track: 0x00e3_e5e7,
+                badge_bg: 0x00ef_f0f1,
+                badge_border: 0x00d5_d8dc,
+                radius: 8.0,
+            },
+            (DesktopEnvironment::Gnome, true) => PaletteSpec {
+                surface: (0x0030_3030, 0.96),
+                border: (0x0045_4545, 0.95),
+                title: 0x00ff_ffff,
+                detail: 0x009a_9996,
+                accent: 0x0035_84e4,
+                track: 0x0038_3838,
+                badge_bg: 0x003c_3c3c,
+                badge_border: 0x0050_5050,
+                radius: 12.0,
+            },
+            (DesktopEnvironment::Gnome, false) => PaletteSpec {
+                surface: (0x00fa_fafa, 0.97),
+                border: (0x00dc_dcdc, 1.0),
+                title: 0x001e_1e1e,
+                detail: 0x005e_5c64,
+                accent: 0x0035_84e4,
+                track: 0x00e5_e5e5,
+                badge_bg: 0x00eb_ebeb,
+                badge_border: 0x00d5_d5d5,
+                radius: 12.0,
+            },
+            (DesktopEnvironment::Hyprland, true) => PaletteSpec {
+                surface: (0x0018_1825, 0.95),
+                border: (0x0031_3244, 0.95),
+                title: 0x00cd_d6f4,
+                detail: 0x0093_99b2,
+                accent: 0x0000_d2ff,
+                track: 0x001e_1e2e,
+                badge_bg: 0x001e_1e2e,
+                badge_border: 0x0045_475a,
+                radius: 10.0,
+            },
+            (DesktopEnvironment::Hyprland, false) => PaletteSpec {
+                surface: (0x00ef_f1f5, 0.96),
+                border: (0x00cc_d0da, 1.0),
+                title: 0x001e_1e2e,
+                detail: 0x005c_5f77,
+                accent: 0x0000_b4d8,
+                track: 0x00dc_e0e8,
+                badge_bg: 0x00e6_e9ef,
+                badge_border: 0x00cc_d0da,
+                radius: 10.0,
+            },
+            (DesktopEnvironment::Windows, true) => PaletteSpec {
+                surface: (0x002c_2c2c, 0.96),
+                border: (0x003d_3d3d, 0.95),
+                title: 0x00ff_ffff,
+                detail: 0x00c5_c5c5,
+                accent: 0x004c_c2ff,
+                track: 0x0038_3838,
+                badge_bg: 0x0038_3838,
+                badge_border: 0x004d_4d4d,
+                radius: 8.0,
+            },
+            (DesktopEnvironment::Windows, false) => PaletteSpec {
+                surface: (0x00f9_f9f9, 0.97),
+                border: (0x00e5_e5e5, 1.0),
+                title: 0x001a_1a1a,
+                detail: 0x005c_5c5c,
+                accent: 0x0000_67c0,
+                track: 0x00e5_e5e5,
+                badge_bg: 0x00f3_f3f3,
+                badge_border: 0x00db_dbdb,
+                radius: 8.0,
+            },
+            (DesktopEnvironment::Other, true) => PaletteSpec {
+                surface: (0x001c_1c20, 0.95),
+                border: (0x0033_333b, 0.92),
+                title: 0x00f5_f5f7,
+                detail: 0x00a1_a1aa,
+                accent: crate::color::ACCENT_BLUE,
+                track: 0x002b_2b33,
+                badge_bg: 0x0027_272e,
+                badge_border: 0x003b_3b45,
+                radius: 14.0,
+            },
+            (DesktopEnvironment::Other, false) => PaletteSpec {
+                surface: (0x00ff_ffff, 0.97),
+                border: (0x00d9_d9e0, 1.0),
+                title: 0x001a_1a1d,
+                detail: 0x006b_6b73,
+                accent: crate::color::ACCENT_BLUE,
+                track: 0x00e4_e4ea,
+                badge_bg: 0x00f4_f4f6,
+                badge_border: 0x00d9_d9e0,
+                radius: 14.0,
+            },
+        };
+
+        let mut palette = Self::from_spec(spec);
+        if env == DesktopEnvironment::Hyprland
+            && let Some(live_accent) = read_hyprland_accent().and_then(|h| parse_hex_color(&h, 1.0))
+        {
+            palette.accent = live_accent;
+        }
+        palette
     }
 }
 

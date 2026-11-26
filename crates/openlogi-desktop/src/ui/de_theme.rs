@@ -50,78 +50,50 @@ struct ThemeSpec<'a> {
     accent: &'a str,
 }
 
-fn live_dark_palette(kde_live: Option<&SystemDeColors>, hypr_accent: Option<&str>) -> [String; 7] {
-    if let Some(c) = kde_live {
-        if c.is_dark {
-            let panel = if c.view_bg == c.window_bg {
-                c.button_bg.clone()
-            } else {
-                c.view_bg.clone()
-            };
-            return [
-                c.window_bg.clone(),
-                panel,
-                c.button_bg.clone(),
-                c.window_fg.clone(),
-                c.muted_fg.clone(),
-                c.border.clone(),
-                c.accent.clone(),
-            ];
-        }
+fn live_palette(
+    is_dark: bool,
+    kde_live: Option<&SystemDeColors>,
+    hypr_accent: Option<&str>,
+) -> [String; 7] {
+    if let Some(c) = kde_live
+        && c.is_dark == is_dark
+    {
+        let panel = if is_dark && c.view_bg == c.window_bg {
+            c.button_bg.clone()
+        } else {
+            c.view_bg.clone()
+        };
         return [
-            "#202326".to_string(),
-            "#292d32".to_string(),
-            "#31363b".to_string(),
-            "#eff0f1".to_string(),
-            "#939a9f".to_string(),
-            "#3b4045".to_string(),
+            c.window_bg.clone(),
+            panel,
+            c.button_bg.clone(),
+            c.window_fg.clone(),
+            c.muted_fg.clone(),
+            c.border.clone(),
             c.accent.clone(),
         ];
     }
-    let accent = hypr_accent.unwrap_or("#3daee9").to_string();
+    let accent = kde_live
+        .map(|c| c.accent.as_str())
+        .or(hypr_accent)
+        .unwrap_or("#3daee9");
+    let base = if is_dark {
+        [
+            "#202326", "#292d32", "#31363b", "#eff0f1", "#939a9f", "#3b4045",
+        ]
+    } else {
+        [
+            "#eff0f1", "#ffffff", "#fcfcfc", "#232629", "#5e656b", "#d5d8dc",
+        ]
+    };
     [
-        "#202326".to_string(),
-        "#292d32".to_string(),
-        "#31363b".to_string(),
-        "#eff0f1".to_string(),
-        "#939a9f".to_string(),
-        "#3b4045".to_string(),
-        accent,
-    ]
-}
-
-fn live_light_palette(kde_live: Option<&SystemDeColors>, hypr_accent: Option<&str>) -> [String; 7] {
-    if let Some(c) = kde_live {
-        if !c.is_dark {
-            return [
-                c.window_bg.clone(),
-                c.view_bg.clone(),
-                c.button_bg.clone(),
-                c.window_fg.clone(),
-                c.muted_fg.clone(),
-                c.border.clone(),
-                c.accent.clone(),
-            ];
-        }
-        return [
-            "#eff0f1".to_string(),
-            "#ffffff".to_string(),
-            "#fcfcfc".to_string(),
-            "#232629".to_string(),
-            "#5e656b".to_string(),
-            "#d5d8dc".to_string(),
-            c.accent.clone(),
-        ];
-    }
-    let accent = hypr_accent.unwrap_or("#3daee9").to_string();
-    [
-        "#eff0f1".to_string(),
-        "#ffffff".to_string(),
-        "#fcfcfc".to_string(),
-        "#232629".to_string(),
-        "#5e656b".to_string(),
-        "#d5d8dc".to_string(),
-        accent,
+        base[0].to_string(),
+        base[1].to_string(),
+        base[2].to_string(),
+        base[3].to_string(),
+        base[4].to_string(),
+        base[5].to_string(),
+        accent.to_string(),
     ]
 }
 
@@ -138,8 +110,8 @@ pub fn build_de_themes_json() -> String {
     let kde_live = read_kdeglobals_colors();
     let hypr_accent = read_hyprland_accent();
 
-    let dark = live_dark_palette(kde_live.as_ref(), hypr_accent.as_deref());
-    let light = live_light_palette(kde_live.as_ref(), hypr_accent.as_deref());
+    let dark = live_palette(true, kde_live.as_ref(), hypr_accent.as_deref());
+    let light = live_palette(false, kde_live.as_ref(), hypr_accent.as_deref());
 
     let specs = [
         ThemeSpec {

@@ -30,42 +30,26 @@ pub(super) enum BtDriverOp {
 }
 
 impl SettingsView {
-    fn run_bt_driver_install(&mut self, cx: &mut Context<Self>) {
+    fn run_bt_driver_op(&mut self, action: DriverActionKind, cx: &mut Context<Self>) {
         if matches!(self.bt_driver_op, BtDriverOp::Running(_)) {
             return;
         }
-        self.bt_driver_op = BtDriverOp::Running(DriverActionKind::Install);
+        self.bt_driver_op = BtDriverOp::Running(action);
         cx.notify();
         let bg = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
             let outcome = bg
-                .spawn(async { install_or_update_driver().map_err(|e| e.to_string()) })
+                .spawn(async move {
+                    let res = match action {
+                        DriverActionKind::Install => install_or_update_driver(),
+                        DriverActionKind::Uninstall => uninstall_driver(),
+                    };
+                    res.map_err(|e| e.to_string())
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.bt_driver_op = BtDriverOp::Finished {
-                    action: DriverActionKind::Install,
-                    result: outcome,
-                };
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn run_bt_driver_uninstall(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.bt_driver_op, BtDriverOp::Running(_)) {
-            return;
-        }
-        self.bt_driver_op = BtDriverOp::Running(DriverActionKind::Uninstall);
-        cx.notify();
-        let bg = cx.background_executor().clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = bg
-                .spawn(async { uninstall_driver().map_err(|e| e.to_string()) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.bt_driver_op = BtDriverOp::Finished {
-                    action: DriverActionKind::Uninstall,
+                    action,
                     result: outcome,
                 };
                 cx.notify();
@@ -193,7 +177,9 @@ fn driver_status_field(
             .on_click({
                 let view = view.clone();
                 move |_, _, cx| {
-                    view.update(cx, SettingsView::run_bt_driver_install);
+                    view.update(cx, |this, cx| {
+                        this.run_bt_driver_op(DriverActionKind::Install, cx);
+                    });
                 }
             }),
     );
@@ -206,7 +192,9 @@ fn driver_status_field(
                 .on_click({
                     let view = view.clone();
                     move |_, _, cx| {
-                        view.update(cx, SettingsView::run_bt_driver_uninstall);
+                        view.update(cx, |this, cx| {
+                            this.run_bt_driver_op(DriverActionKind::Uninstall, cx);
+                        });
                     }
                 }),
         );
@@ -259,6 +247,26 @@ fn driver_status_field(
     )
 }
 
+fn codec_status_item(
+    title: &'static str,
+    description: &'static str,
+    available: bool,
+    available_label: &'static str,
+    missing_label: &'static str,
+) -> SettingItem {
+    SettingItem::new(
+        title,
+        SettingField::render(move |_, _, _| {
+            if available {
+                Tag::success().child(available_label)
+            } else {
+                Tag::secondary().child(missing_label)
+            }
+        }),
+    )
+    .description(description)
+}
+
 fn codec_encoders_group() -> SettingGroup {
     let codecs = probe_codec_libraries();
     SettingGroup::new()
@@ -266,43 +274,25 @@ fn codec_encoders_group() -> SettingGroup {
         .description(
             "Availability of AOSP libldac, libfreeaptx, AAC, and SBC encoders on this system.",
         )
-        .item(
-            SettingItem::new(
-                "LDAC (AOSP libldac)",
-                SettingField::render(move |_, _, _| {
-                    if codecs.ldac_available {
-                        Tag::success().child("Available (990 / 660 / 330 kbps)")
-                    } else {
-                        Tag::secondary().child("Not Detected")
-                    }
-                }),
-            )
-            .description("24-bit / 96 kHz high-resolution Bluetooth audio encoding."),
-        )
-        .item(
-            SettingItem::new(
-                "aptX / aptX HD / aptX LL (libfreeaptx)",
-                SettingField::render(move |_, _, _| {
-                    if codecs.aptx_available {
-                        Tag::success().child("Available")
-                    } else {
-                        Tag::secondary().child("Not Detected")
-                    }
-                }),
-            )
-            .description("Open-source Qualcomm aptX family encoder library."),
-        )
-        .item(
-            SettingItem::new(
-                "AAC & SBC XQ",
-                SettingField::render(move |_, _, _| {
-                    v_flex().child(if codecs.aac_available && codecs.sbc_available {
-                        Tag::success().child("Available")
-                    } else {
-                        Tag::secondary().child("SBC Baseline")
-                    })
-                }),
-            )
-            .description("320 kbps AAC and Dual-Channel SBC XQ (551 kbps)."),
-        )
+        .item(codec_status_item(
+            "LDAC (AOSP libldac)",
+            "24-bit / 96 kHz high-resolution Bluetooth audio encoding.",
+            codecs.ldac_available,
+            "Available (990 / 660 / 330 kbps)",
+            "Not Detected",
+        ))
+        .item(codec_status_item(
+            "aptX / aptX HD / aptX LL (libfreeaptx)",
+            "Open-source Qualcomm aptX family encoder library.",
+            codecs.aptx_available,
+            "Available",
+            "Not Detected",
+        ))
+        .item(codec_status_item(
+            "AAC & SBC XQ",
+            "320 kbps AAC and Dual-Channel SBC XQ (551 kbps).",
+            codecs.aac_available && codecs.sbc_available,
+            "Available",
+            "SBC Baseline",
+        ))
 }

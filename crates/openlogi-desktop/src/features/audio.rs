@@ -1,24 +1,26 @@
-//! The Audio tab of a headset: its sidetone level and Bluetooth / QCY controls.
+//! The Audio tab of a headset: its sidetone level and Bluetooth / QCY / Razer controls.
 //!
 //! Sidetone plays the microphone back into the earcups, so the wearer hears
 //! their own voice. The slider runs from 0 % (off) to 100 %, as HID++
 //! `0x8300` documents.
 //!
-//! Bluetooth / QCY peripherals expose ANC modes, Game Mode (low latency),
-//! LDAC codec toggles, dual-device multipoint, volume and sleep timers.
+//! Bluetooth / QCY / Razer peripherals expose ANC modes, A2DP codec & quality,
+//! on-board EQ, Game Mode (low latency), multipoint, voice prompts, Chroma BLE,
+//! and sleep timers.
 
 use gpui::{
-    AnyElement, App, Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div, px,
+    AnyElement, App, Context, Div, ElementId, IntoElement, ParentElement, Render, SharedString,
+    Styled, Subscription, Window, div, px,
 };
 use gpui_kit::component::{
-    button::ButtonVariants as _, h_flex, slider::Slider, v_flex, Disableable as _, Icon,
-    Selectable as _,
+    Disableable as _, Icon, Selectable as _, button::ButtonVariants as _, h_flex, slider::Slider,
+    v_flex,
 };
 use openhid_qcy::protocol::commands::AncMode;
 use openlogi_core::hid::SidetoneLevel;
 
-use crate::state::{AppState, DeviceKey, SidetoneLoad, StateEvent};
-use crate::ui::commit_slider::{CommitSlider, SliderRange};
+use crate::state::{AppState, DeviceKey, SidetoneLoad, StateEvent, StateEvents};
+use crate::ui::commit_slider::{CommitSlider, SliderRange, SliderUnit};
 use crate::ui::components::{PanelCard, Toggle, control_button, toggle_row};
 use crate::ui::status::{retry_line, status_line};
 use crate::ui::theme::{self, Palette, Typography as _};
@@ -28,8 +30,8 @@ pub const AUDIO_ICON: &str = "action-icons/volume-2.svg";
 
 /// The Audio tab's body, kept across frames for its sliders.
 pub struct AudioPanel {
-    sidetone: Option<SidetoneSlider>,
-    codec_quality: Option<CodecQualitySlider>,
+    sidetone: Option<DeviceSlider<SidetoneLevel>>,
+    codec_quality: Option<DeviceSlider<u8>>,
     _state_obs: Subscription,
 }
 
@@ -53,18 +55,40 @@ impl Render for AudioPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = theme::palette(cx);
         let sidetone_facts = SidetoneFacts::current(cx);
-        if let Some(ref facts) = sidetone_facts {
-            SidetoneSlider::sync(&mut self.sidetone, facts, window, cx);
+        if let Some(level) = sidetone_facts
+            .as_ref()
+            .and_then(SidetoneFacts::slider_level)
+            && let Some(ref facts) = sidetone_facts
+        {
+            DeviceSlider::sync(
+                &mut self.sidetone,
+                &facts.key,
+                SliderRange::new(SidetoneLevel::OFF, SidetoneLevel::MAX),
+                level,
+                window,
+                cx,
+                |_, level, cx| AppState::apply(cx, |s| s.commit_sidetone(level)),
+            );
         } else {
             self.sidetone = None;
         }
 
         if let Some((key, step)) = AppState::try_read(cx).and_then(|s| {
             let r = s.current_record()?;
-            let step = s.current_audio_state().codec_quality_step;
-            Some((r.device_key(), step))
+            Some((
+                r.device_key(),
+                s.current_audio_state().codec_quality_step.min(3),
+            ))
         }) {
-            CodecQualitySlider::sync(&mut self.codec_quality, &key, step, window, cx);
+            DeviceSlider::sync(
+                &mut self.codec_quality,
+                &key,
+                SliderRange::new(0u8, 3u8),
+                step,
+                window,
+                cx,
+                |_, step, cx| AppState::apply(cx, |s| s.commit_codec_quality_step(step)),
+            );
         } else {
             self.codec_quality = None;
         }
@@ -74,8 +98,7 @@ impl Render for AudioPanel {
             .map_or((false, false), |r| {
                 let razer = r.driver_id.as_deref() == Some("razer");
                 let qcy = !razer
-                    && (r.driver_id.as_deref() == Some("openhid-qcy")
-                        || r.driver_id.as_deref() == Some("qcy")
+                    && (matches!(r.driver_id.as_deref(), Some("openhid-qcy" | "qcy"))
                         || matches!(r.kind, openlogi_core::device::DeviceKind::Headset));
                 (razer, qcy)
             });
@@ -86,26 +109,7 @@ impl Render for AudioPanel {
             panel = panel.child(sidetone_section(facts, self.sidetone.as_ref(), pal));
         }
 
-        if is_razer {
-            let audio_state = AppState::try_read(cx)
-                .map(|s| s.current_audio_state())
-                .unwrap_or_default();
-            let online = AppState::try_read(cx)
-                .and_then(AppState::current_record)
-                .is_some_and(|r| r.is_online());
-
-            panel = panel
-                .child(render_razer_chroma_card(
-                    audio_state.razer_led_mode,
-                    online,
-                    pal,
-                ))
-                .child(render_razer_standby_card(
-                    audio_state.razer_standby,
-                    online,
-                    pal,
-                ));
-        } else if is_qcy_or_bt {
+        if is_razer || is_qcy_or_bt {
             let audio_state = AppState::try_read(cx)
                 .map(|s| s.current_audio_state())
                 .unwrap_or_default();
@@ -121,42 +125,157 @@ impl Render for AudioPanel {
                     )
                 });
 
-            if profile.has_anc {
-                panel = panel.child(render_anc_card(audio_state.anc_mode, online, pal));
-            }
-            panel = panel.child(render_codec_card(
-                audio_state.a2dp_codec,
-                audio_state.codec_quality_step,
-                self.codec_quality.as_ref(),
-                audio_state.sample_rate,
-                &profile,
-                online,
-                pal,
-            ));
-            if profile.has_onboard_eq {
-                panel = panel.child(render_eq_card(audio_state.eq_preset, online, pal));
-            }
-            panel = panel
-                .child(render_performance_card(
-                    audio_state.game_mode,
-                    audio_state.multipoint,
-                    audio_state.ldac,
-                    online,
-                    pal,
-                ))
-                .child(render_hardware_card(
-                    audio_state.prompt_volume,
-                    audio_state.auto_power_off_minutes,
+            if is_razer {
+                panel = panel
+                    .child(render_razer_chroma_card(
+                        audio_state.razer_led_mode,
+                        online,
+                        pal,
+                    ))
+                    .child(render_razer_standby_card(
+                        audio_state.razer_standby,
+                        online,
+                        pal,
+                    ));
+            } else {
+                if profile.has_anc {
+                    panel = panel.child(render_anc_card(audio_state.anc_mode, online, pal));
+                }
+                panel = panel.child(render_codec_card(
+                    audio_state.a2dp_codec,
+                    audio_state.codec_quality_step,
+                    self.codec_quality.as_ref(),
+                    audio_state.sample_rate,
+                    &profile,
                     online,
                     pal,
                 ));
+                if profile.has_onboard_eq {
+                    panel = panel.child(render_eq_card(audio_state.eq_preset, online, pal));
+                }
+                panel = panel
+                    .child(render_performance_card(
+                        audio_state.game_mode,
+                        audio_state.multipoint,
+                        audio_state.ldac,
+                        online,
+                        pal,
+                    ))
+                    .child(render_hardware_card(
+                        audio_state.prompt_volume,
+                        audio_state.auto_power_off_minutes,
+                        online,
+                        pal,
+                    ));
+            }
         }
 
         panel
     }
 }
 
-/// What the sidetone row needs about the selected headset.
+/// Reusable per-device [`CommitSlider`] wrapper kept across frames so switching
+/// devices rebuilds the slider while in-place updates sync its thumb.
+struct DeviceSlider<T: SliderUnit> {
+    key: DeviceKey,
+    slider: CommitSlider<T>,
+}
+
+impl<T: SliderUnit> DeviceSlider<T> {
+    fn sync<V: 'static>(
+        current: &mut Option<Self>,
+        key: &DeviceKey,
+        range: SliderRange<T>,
+        value: T,
+        window: &mut Window,
+        cx: &mut Context<V>,
+        on_commit: impl Fn(&mut V, T, &mut Context<V>) + 'static,
+    ) {
+        if let Some(existing) = current.as_ref().filter(|e| &e.key == key) {
+            existing.slider.sync(value, window, cx);
+            return;
+        }
+        let slider = CommitSlider::new(range, value, cx, on_commit);
+        *current = Some(Self {
+            key: key.clone(),
+            slider,
+        });
+    }
+}
+
+// ── Reusable Audio UI builders ────────────────────────────────────────────────
+
+fn muted_caption(text: impl Into<SharedString>, pal: Palette) -> Div {
+    div()
+        .text_caption()
+        .text_color(pal.text_muted)
+        .child(text.into())
+}
+
+fn choice_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    online: bool,
+    on_click: impl Fn(&mut App) + 'static,
+) -> gpui_kit::component::button::Button {
+    let mut btn = control_button(id)
+        .label(label)
+        .disabled(!online)
+        .on_click(move |_, _, cx| on_click(cx));
+    if selected {
+        btn = btn.primary();
+    }
+    btn
+}
+
+fn choice_button_row<T: Copy + PartialEq + 'static>(
+    id_prefix: &'static str,
+    options: impl IntoIterator<Item = (T, SharedString)>,
+    current: T,
+    online: bool,
+    commit: fn(&mut AppState, T) -> StateEvents,
+) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap_2()
+        .children(options.into_iter().enumerate().map(|(ix, (value, label))| {
+            choice_button(
+                format!("{id_prefix}-{ix}"),
+                label,
+                current == value,
+                online,
+                move |cx| AppState::apply(cx, |s| commit(s, value)),
+            )
+        }))
+}
+
+fn audio_toggle_row(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    selected: bool,
+    online: bool,
+    pal: Palette,
+    commit: fn(&mut AppState, bool) -> StateEvents,
+) -> impl IntoElement {
+    toggle_row(
+        id,
+        pal,
+        title.into(),
+        description.into(),
+        Toggle::new(format!("{id}-toggle"))
+            .selected(selected)
+            .disabled(!online)
+            .label((!online).then(|| tr!("common.unavailable")))
+            .on_change(move |enabled, _window, cx| {
+                AppState::apply(cx, |s| commit(s, *enabled));
+            }),
+    )
+}
+
+// ── Sidetone ──────────────────────────────────────────────────────────────────
+
 struct SidetoneFacts {
     key: DeviceKey,
     load: SidetoneLoad,
@@ -164,8 +283,6 @@ struct SidetoneFacts {
 }
 
 impl SidetoneFacts {
-    /// The selected headset's facts, or `None` when nothing is selected or
-    /// the device has no `0x8300`.
     fn current(cx: &App) -> Option<Self> {
         let state = AppState::try_read(cx)?;
         if !state.current_sidetone_supported() {
@@ -179,8 +296,6 @@ impl SidetoneFacts {
         })
     }
 
-    /// The level to put the slider on, or `None` while the slider must not
-    /// show: the headset is offline, or its reading has not landed.
     fn slider_level(&self) -> Option<SidetoneLevel> {
         match &self.load {
             SidetoneLoad::Ready(level) if self.reachable => Some(**level),
@@ -189,54 +304,9 @@ impl SidetoneFacts {
     }
 }
 
-/// The slider, kept across frames, with the headset it was built for.
-struct SidetoneSlider {
-    key: DeviceKey,
-    slider: CommitSlider<SidetoneLevel>,
-}
-
-impl SidetoneSlider {
-    /// Keep `current` in step with `facts`: drop the slider when it must not
-    /// show, build one for a newly selected headset, or move the thumb when
-    /// the level changed underneath it.
-    fn sync<V: 'static>(
-        current: &mut Option<Self>,
-        facts: &SidetoneFacts,
-        window: &mut Window,
-        cx: &mut Context<V>,
-    ) {
-        let Some(level) = facts.slider_level() else {
-            *current = None;
-            return;
-        };
-        if let Some(existing) = current
-            .as_ref()
-            .filter(|existing| existing.key == facts.key)
-        {
-            existing.slider.sync(level, window, cx);
-            return;
-        }
-        let slider = CommitSlider::new(
-            SliderRange::new(SidetoneLevel::OFF, SidetoneLevel::MAX),
-            level,
-            cx,
-            // `commit_sidetone` resolves the headset when the thumb is
-            // released, so a device switch mid-drag writes the headset now
-            // on screen.
-            |_, level, cx| AppState::apply(cx, |state| state.commit_sidetone(level)),
-        );
-        *current = Some(Self {
-            key: facts.key.clone(),
-            slider,
-        });
-    }
-}
-
-/// The row: a header with the level as a percent, the slider or a status
-/// line, and what the setting does.
 fn sidetone_section(
     facts: SidetoneFacts,
-    slider: Option<&SidetoneSlider>,
+    slider: Option<&DeviceSlider<SidetoneLevel>>,
     pal: Palette,
 ) -> AnyElement {
     let shown = facts
@@ -288,14 +358,11 @@ fn sidetone_section(
                 })),
         )
         .child(body)
-        .child(
-            div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child(tr!("audio.sidetone_description")),
-        )
+        .child(muted_caption(tr!("audio.sidetone_description"), pal))
         .into_any_element()
 }
+
+// ── Bluetooth / QCY / Razer Cards ─────────────────────────────────────────────
 
 fn render_anc_card(current_mode: AncMode, online: bool, pal: Palette) -> impl IntoElement {
     let is_anc = matches!(
@@ -306,51 +373,40 @@ fn render_anc_card(current_mode: AncMode, online: bool, pal: Palette) -> impl In
             | AncMode::Noisy
             | AncMode::AntiWind
     );
-    let is_transparency = matches!(current_mode, AncMode::Transparency);
-    let is_off = matches!(current_mode, AncMode::Off);
+
+    let top_modes = [
+        (
+            "anc-off",
+            "Normal (Off)",
+            matches!(current_mode, AncMode::Off),
+            AncMode::Off,
+        ),
+        ("anc-active", "Noise Cancelling", is_anc, AncMode::Adaptive),
+        (
+            "anc-transparency",
+            "Transparency",
+            matches!(current_mode, AncMode::Transparency),
+            AncMode::Transparency,
+        ),
+    ];
 
     let mode_buttons = h_flex()
         .w_full()
         .gap_2()
-        .child({
-            let mut btn = control_button("anc-off")
-                .flex_1()
-                .label("Normal (Off)")
-                .disabled(!online)
-                .on_click(|_, _, cx| {
-                    AppState::apply(cx, |s| s.commit_audio_anc(AncMode::Off));
-                });
-            if is_off {
-                btn = btn.primary();
-            }
-            btn
-        })
-        .child({
-            let mut btn = control_button("anc-active")
-                .flex_1()
-                .label("Noise Cancelling")
-                .disabled(!online)
-                .on_click(|_, _, cx| {
-                    AppState::apply(cx, |s| s.commit_audio_anc(AncMode::Adaptive));
-                });
-            if is_anc {
-                btn = btn.primary();
-            }
-            btn
-        })
-        .child({
-            let mut btn = control_button("anc-transparency")
-                .flex_1()
-                .label("Transparency")
-                .disabled(!online)
-                .on_click(|_, _, cx| {
-                    AppState::apply(cx, |s| s.commit_audio_anc(AncMode::Transparency));
-                });
-            if is_transparency {
-                btn = btn.primary();
-            }
-            btn
-        });
+        .children(top_modes.into_iter().map(|(id, label, selected, mode)| {
+            choice_button(id, label, selected, online, move |cx| {
+                AppState::apply(cx, |s| s.commit_audio_anc(mode));
+            })
+            .flex_1()
+        }));
+
+    let scenes = [
+        (AncMode::Adaptive, "Adaptive".into()),
+        (AncMode::Indoor, "Indoor".into()),
+        (AncMode::Commuting, "Commuting".into()),
+        (AncMode::Noisy, "Noisy / Crowd".into()),
+        (AncMode::AntiWind, "Anti-Wind".into()),
+    ];
 
     let scenes_row = is_anc.then(|| {
         v_flex()
@@ -358,88 +414,28 @@ fn render_anc_card(current_mode: AncMode, online: bool, pal: Palette) -> impl In
             .pt_2()
             .border_t_1()
             .border_color(pal.border)
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child("ANC Tuning Scene"),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_1p5()
-                    .flex_wrap()
-                    .child(scene_button(
-                        "scene-adaptive",
-                        "Adaptive",
-                        matches!(current_mode, AncMode::Adaptive),
-                        AncMode::Adaptive,
-                        online,
-                    ))
-                    .child(scene_button(
-                        "scene-indoor",
-                        "Indoor",
-                        matches!(current_mode, AncMode::Indoor),
-                        AncMode::Indoor,
-                        online,
-                    ))
-                    .child(scene_button(
-                        "scene-commuting",
-                        "Commuting",
-                        matches!(current_mode, AncMode::Commuting),
-                        AncMode::Commuting,
-                        online,
-                    ))
-                    .child(scene_button(
-                        "scene-noisy",
-                        "Noisy / Crowd",
-                        matches!(current_mode, AncMode::Noisy),
-                        AncMode::Noisy,
-                        online,
-                    ))
-                    .child(scene_button(
-                        "scene-antiwind",
-                        "Anti-Wind",
-                        matches!(current_mode, AncMode::AntiWind),
-                        AncMode::AntiWind,
-                        online,
-                    )),
-            )
+            .child(muted_caption("ANC Tuning Scene", pal))
+            .child(choice_button_row(
+                "anc-scene",
+                scenes,
+                current_mode,
+                online,
+                AppState::commit_audio_anc,
+            ))
     });
 
     PanelCard::new(
         "Active Noise Cancellation",
-        Icon::empty().path("action-icons/volume-2.svg"),
+        Icon::empty().path(AUDIO_ICON),
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child("Toggle ambient sound suppression or transparency passthrough."),
-            )
+            .child(muted_caption(
+                "Toggle ambient sound suppression or transparency passthrough.",
+                pal,
+            ))
             .child(mode_buttons)
             .children(scenes_row),
     )
-}
-
-fn scene_button(
-    id: &'static str,
-    label: &'static str,
-    selected: bool,
-    mode: AncMode,
-    online: bool,
-) -> impl IntoElement {
-    let mut btn = control_button(id)
-        .label(label)
-        .disabled(!online)
-        .on_click(move |_, _, cx| {
-            AppState::apply(cx, |s| s.commit_audio_anc(mode));
-        });
-    if selected {
-        btn = btn.primary();
-    }
-    btn
 }
 
 fn render_performance_card(
@@ -449,56 +445,38 @@ fn render_performance_card(
     online: bool,
     pal: Palette,
 ) -> impl IntoElement {
-    let game_mode_row = toggle_row(
-        "game-mode-row",
-        pal,
-        "Low-Latency Game Mode".into(),
-        "Reduces Bluetooth audio latency down to ~68ms for synchronized gaming and video.".into(),
-        Toggle::new("game-mode-toggle")
-            .selected(game_mode)
-            .disabled(!online)
-            .label((!online).then(|| tr!("common.unavailable")))
-            .on_change(|enabled, _window, cx| {
-                AppState::apply(cx, |s| s.commit_audio_game_mode(*enabled));
-            }),
-    );
-
-    let ldac_row = toggle_row(
-        "ldac-row",
-        pal,
-        "LDAC High-Resolution Codec".into(),
-        "Enables 990 kbps high-bitrate streaming for lossless audio fidelity.".into(),
-        Toggle::new("ldac-toggle")
-            .selected(ldac)
-            .disabled(!online)
-            .label((!online).then(|| tr!("common.unavailable")))
-            .on_change(|enabled, _window, cx| {
-                AppState::apply(cx, |s| s.commit_audio_ldac(*enabled));
-            }),
-    );
-
-    let multipoint_row = toggle_row(
-        "multipoint-row",
-        pal,
-        "Dual-Device Multipoint".into(),
-        "Maintains concurrent connections with two host devices simultaneously.".into(),
-        Toggle::new("multipoint-toggle")
-            .selected(multipoint)
-            .disabled(!online)
-            .label((!online).then(|| tr!("common.unavailable")))
-            .on_change(|enabled, _window, cx| {
-                AppState::apply(cx, |s| s.commit_audio_multipoint(*enabled));
-            }),
-    );
-
     PanelCard::new(
         "Audio & Performance",
         Icon::empty().path("action-icons/gauge.svg"),
         v_flex()
             .gap_4()
-            .child(game_mode_row)
-            .child(ldac_row)
-            .child(multipoint_row),
+            .child(audio_toggle_row(
+                "game-mode",
+                "Low-Latency Game Mode",
+                "Reduces Bluetooth audio latency down to ~68ms for synchronized gaming and video.",
+                game_mode,
+                online,
+                pal,
+                AppState::commit_audio_game_mode,
+            ))
+            .child(audio_toggle_row(
+                "ldac",
+                "LDAC High-Resolution Codec",
+                "Enables 990 kbps high-bitrate streaming for lossless audio fidelity.",
+                ldac,
+                online,
+                pal,
+                AppState::commit_audio_ldac,
+            ))
+            .child(audio_toggle_row(
+                "multipoint",
+                "Dual-Device Multipoint",
+                "Maintains concurrent connections with two host devices simultaneously.",
+                multipoint,
+                online,
+                pal,
+                AppState::commit_audio_multipoint,
+            )),
     )
 }
 
@@ -516,12 +494,10 @@ fn render_hardware_card(
             v_flex()
                 .flex_1()
                 .child(div().text_body().child("Voice Prompt Volume"))
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child("Adjust volume level of built-in spoken notification prompts (1 - 15)."),
-                ),
+                .child(muted_caption(
+                    "Adjust volume level of built-in spoken notification prompts (1 - 15).",
+                    pal,
+                )),
         )
         .child(
             h_flex()
@@ -554,7 +530,13 @@ fn render_hardware_card(
                 ),
         );
 
-    let timeouts = [(0, "Disabled"), (10, "10 min"), (20, "20 min"), (30, "30 min"), (60, "60 min")];
+    let timeouts = [
+        (0u16, "Disabled".into()),
+        (10, "10 min".into()),
+        (20, "20 min".into()),
+        (30, "30 min".into()),
+        (60, "60 min".into()),
+    ];
     let auto_off_row = v_flex()
         .gap_2()
         .pt_2()
@@ -563,29 +545,18 @@ fn render_hardware_card(
         .child(
             v_flex()
                 .child(div().text_body().child("Auto Power-Off (Sleep Timer)"))
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child("Automatically power down the headset when disconnected to preserve battery."),
-                ),
+                .child(muted_caption(
+                    "Automatically power down the headset when disconnected to preserve battery.",
+                    pal,
+                )),
         )
-        .child(
-            h_flex()
-                .gap_2()
-                .children(timeouts.into_iter().map(|(mins, label)| {
-                    let mut btn = control_button(format!("auto-off-{mins}"))
-                        .label(label)
-                        .disabled(!online)
-                        .on_click(move |_, _, cx| {
-                            AppState::apply(cx, |s| s.commit_audio_power_off(mins));
-                        });
-                    if auto_off_minutes == mins {
-                        btn = btn.primary();
-                    }
-                    btn
-                })),
-        );
+        .child(choice_button_row(
+            "auto-off",
+            timeouts,
+            auto_off_minutes,
+            online,
+            AppState::commit_audio_power_off,
+        ));
 
     PanelCard::new(
         "Device Configuration & Power",
@@ -602,10 +573,16 @@ fn render_razer_chroma_card(
     use openhid_razer::protocol::commands::{RazerLedMode, RgbColor};
 
     let presets = [
-        ("Off", RazerLedMode::Off),
-        ("Spectrum", RazerLedMode::Spectrum),
-        ("Razer Green", RazerLedMode::Static(RgbColor::RAZER_GREEN)),
-        ("Audio Meter", RazerLedMode::AudioMeter(RgbColor::RAZER_GREEN)),
+        (RazerLedMode::Off, "Off".into()),
+        (RazerLedMode::Spectrum, "Spectrum".into()),
+        (
+            RazerLedMode::Static(RgbColor::RAZER_GREEN),
+            "Razer Green".into(),
+        ),
+        (
+            RazerLedMode::AudioMeter(RgbColor::RAZER_GREEN),
+            "Audio Meter".into(),
+        ),
     ];
 
     PanelCard::new(
@@ -613,26 +590,17 @@ fn render_razer_chroma_card(
         Icon::empty().path("action-icons/sparkles.svg"),
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child("Control earcup Chroma lighting over Bluetooth Low Energy."),
-            )
-            .child(h_flex().gap_2().children(presets.into_iter().map(
-                |(label, mode)| {
-                    let mut btn = control_button(format!("razer-led-{label}"))
-                        .label(label)
-                        .disabled(!online)
-                        .on_click(move |_, _, cx| {
-                            AppState::apply(cx, |s| s.commit_razer_led(mode));
-                        });
-                    if current_mode == mode {
-                        btn = btn.primary();
-                    }
-                    btn
-                },
-            ))),
+            .child(muted_caption(
+                "Control earcup Chroma lighting over Bluetooth Low Energy.",
+                pal,
+            ))
+            .child(choice_button_row(
+                "razer-led",
+                presets,
+                current_mode,
+                online,
+                AppState::commit_razer_led,
+            )),
     )
 }
 
@@ -650,102 +618,60 @@ fn render_razer_standby_card(
         AutoStandby::Minutes30,
         AutoStandby::Minutes45,
         AutoStandby::Minutes60,
-    ];
+    ]
+    .into_iter()
+    .map(|d| (d, d.label().into()));
 
     PanelCard::new(
         "Power & Auto-Standby",
         Icon::empty().path("action-icons/settings.svg"),
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child("Automatically power off the headset after inactivity."),
-            )
-            .child(h_flex().gap_2().children(options.into_iter().map(
-                |duration| {
-                    let label = duration.label();
-                    let mut btn = control_button(format!("razer-standby-{label}"))
-                        .label(label)
-                        .disabled(!online)
-                        .on_click(move |_, _, cx| {
-                            AppState::apply(cx, |s| s.commit_razer_standby(duration));
-                        });
-                    if current_standby == duration {
-                        btn = btn.primary();
-                    }
-                    btn
-                },
-            ))),
+            .child(muted_caption(
+                "Automatically power off the headset after inactivity.",
+                pal,
+            ))
+            .child(choice_button_row(
+                "razer-standby",
+                options,
+                current_standby,
+                online,
+                AppState::commit_razer_standby,
+            )),
     )
-}
-
-struct CodecQualitySlider {
-    key: DeviceKey,
-    slider: CommitSlider<u8>,
-}
-
-impl CodecQualitySlider {
-    fn sync<V: 'static>(
-        current: &mut Option<Self>,
-        key: &DeviceKey,
-        step: u8,
-        window: &mut Window,
-        cx: &mut Context<V>,
-    ) {
-        if let Some(existing) = current.as_ref().filter(|e| &e.key == key) {
-            existing.slider.sync(step.min(3), window, cx);
-            return;
-        }
-        let slider = CommitSlider::new(
-            SliderRange::new(0u8, 3u8),
-            step.min(3),
-            cx,
-            |_, step, cx| AppState::apply(cx, |s| s.commit_codec_quality_step(step)),
-        );
-        *current = Some(Self {
-            key: key.clone(),
-            slider,
-        });
-    }
 }
 
 fn codec_quality_label(codec: openhid_bt_audio::A2dpCodec, step: u8) -> Option<&'static str> {
     use openhid_bt_audio::A2dpCodec;
-    match codec {
-        A2dpCodec::Ldac => Some(match step {
-            0 => "Adaptive (ABR)",
-            1 => "330 kbps (Connection)",
-            2 => "660 kbps (Balanced)",
-            _ => "990 kbps (Max Quality)",
-        }),
-        A2dpCodec::AptxAdaptive => Some(match step {
-            0 => "279 kbps (Low Latency)",
-            1 => "330 kbps (Balanced)",
-            2 => "380 kbps (High)",
-            _ => "420 kbps (Max Quality)",
-        }),
-        A2dpCodec::Aac => Some(match step {
-            0 => "128 kbps",
-            1 => "192 kbps",
-            2 => "256 kbps",
-            _ => "320 kbps (Max Quality)",
-        }),
-        A2dpCodec::Sbc | A2dpCodec::SbcXq => Some(match step {
-            0 => "229 kbps (Bitpool 35)",
-            1 => "300 kbps (Bitpool 45)",
-            2 => "328 kbps (Bitpool 53)",
-            _ => "551 kbps (SBC XQ Max)",
-        }),
-        _ => None,
-    }
+    let labels: [&str; 4] = match codec {
+        A2dpCodec::Ldac => [
+            "Adaptive (ABR)",
+            "330 kbps (Connection)",
+            "660 kbps (Balanced)",
+            "990 kbps (Max Quality)",
+        ],
+        A2dpCodec::AptxAdaptive => [
+            "279 kbps (Low Latency)",
+            "330 kbps (Balanced)",
+            "380 kbps (High)",
+            "420 kbps (Max Quality)",
+        ],
+        A2dpCodec::Aac => ["128 kbps", "192 kbps", "256 kbps", "320 kbps (Max Quality)"],
+        A2dpCodec::Sbc | A2dpCodec::SbcXq => [
+            "229 kbps (Bitpool 35)",
+            "300 kbps (Bitpool 45)",
+            "328 kbps (Bitpool 53)",
+            "551 kbps (SBC XQ Max)",
+        ],
+        _ => return None,
+    };
+    Some(labels[usize::from(step.min(3))])
 }
 
 fn render_codec_card(
     current_codec: openhid_bt_audio::A2dpCodec,
     quality_step: u8,
-    quality_slider: Option<&CodecQualitySlider>,
+    quality_slider: Option<&DeviceSlider<u8>>,
     current_sample_rate: openhid_bt_audio::SampleRate,
     profile: &openhid_bt_audio::HeadphoneProfile,
     online: bool,
@@ -756,62 +682,40 @@ fn render_codec_card(
     let effective_codec = resolve_effective_codec(current_codec, profile);
     let shown_step = quality_slider.map_or(quality_step, |s| s.slider.shown(quality_step));
 
-    let codec_buttons = h_flex().flex_wrap().gap_2().children(
-        std::iter::once(A2dpCodec::Auto)
-            .chain(profile.supported_codecs.iter().copied())
-            .map(|codec| {
-                let mut btn = control_button(format!("a2dp-codec-{}", codec.short_name()))
-                    .label(codec.short_name())
-                    .disabled(!online)
-                    .on_click(move |_, _, cx| {
-                        AppState::apply(cx, |s| s.commit_audio_codec(codec));
-                    });
-                if current_codec == codec {
-                    btn = btn.primary();
-                }
-                btn
-            }),
-    );
-
-    let sr_buttons = h_flex().flex_wrap().gap_2().children(
-        SampleRate::ALL.iter().copied().map(|sr| {
-            let mut btn = control_button(format!("a2dp-sr-{}", sr.label()))
-                .label(sr.label())
-                .disabled(!online)
-                .on_click(move |_, _, cx| {
-                    AppState::apply(cx, |s| s.commit_sample_rate(sr));
-                });
-            if current_sample_rate == sr {
-                btn = btn.primary();
-            }
-            btn
-        }),
-    );
+    let codec_options = std::iter::once(A2dpCodec::Auto)
+        .chain(profile.supported_codecs.iter().copied())
+        .map(|c| (c, c.short_name().into()));
+    let sr_options = SampleRate::ALL
+        .iter()
+        .copied()
+        .map(|sr| (sr, sr.label().into()));
 
     let mut body = v_flex()
         .gap_3()
-        .child(
-            div()
-                .text_caption()
-                .text_color(pal.text_muted)
-                .child(format!(
-                    "Active codec: {} — select A2DP codec, bitrate quality, and sample rate.",
-                    effective_codec.label()
-                )),
-        )
-        .child(codec_buttons);
+        .child(muted_caption(
+            format!(
+                "Active codec: {} — select A2DP codec, bitrate quality, and sample rate.",
+                effective_codec.label()
+            ),
+            pal,
+        ))
+        .child(choice_button_row(
+            "a2dp-codec",
+            codec_options,
+            current_codec,
+            online,
+            AppState::commit_audio_codec,
+        ));
 
     if let Some(q_label) = codec_quality_label(effective_codec, shown_step) {
         let mut q_section = v_flex().gap_1().child(
             h_flex()
                 .justify_between()
                 .items_center()
-                .child(
-                    div()
-                        .text_caption()
-                        .text_color(pal.text_muted)
-                        .child(format!("{} Bitrate / Quality", effective_codec.short_name())),
-                )
+                .child(muted_caption(
+                    format!("{} Bitrate / Quality", effective_codec.short_name()),
+                    pal,
+                ))
                 .child(div().text_caption().child(q_label)),
         );
         if let Some(slider) = quality_slider {
@@ -827,25 +731,31 @@ fn render_codec_card(
     body = body.child(
         v_flex()
             .gap_1()
-            .child(div().text_caption().text_color(pal.text_muted).child("Sample Rate"))
-            .child(sr_buttons),
+            .child(muted_caption("Sample Rate", pal))
+            .child(choice_button_row(
+                "a2dp-sr",
+                sr_options,
+                current_sample_rate,
+                online,
+                AppState::commit_sample_rate,
+            )),
     );
 
     PanelCard::new(
         "Bluetooth Codec & Quality",
-        Icon::empty().path("action-icons/volume-2.svg"),
+        Icon::empty().path(AUDIO_ICON),
         body,
     )
 }
 
 fn render_eq_card(current_preset: u8, online: bool, pal: Palette) -> impl IntoElement {
     let presets = [
-        (0u8, "Default"),
-        (1, "Pop"),
-        (2, "Bass"),
-        (3, "Rock"),
-        (4, "Soft"),
-        (5, "Classic"),
+        (0u8, "Default".into()),
+        (1, "Pop".into()),
+        (2, "Bass".into()),
+        (3, "Rock".into()),
+        (4, "Soft".into()),
+        (5, "Classic".into()),
     ];
 
     PanelCard::new(
@@ -853,26 +763,16 @@ fn render_eq_card(current_preset: u8, online: bool, pal: Palette) -> impl IntoEl
         Icon::empty().path("action-icons/gauge.svg"),
         v_flex()
             .gap_3()
-            .child(
-                div()
-                    .text_caption()
-                    .text_color(pal.text_muted)
-                    .child("Switch on-board DSP equalizer presets stored on the headset."),
-            )
-            .child(h_flex().flex_wrap().gap_2().children(presets.into_iter().map(
-                |(idx, label)| {
-                    let mut btn = control_button(format!("eq-preset-{idx}"))
-                        .label(label)
-                        .disabled(!online)
-                        .on_click(move |_, _, cx| {
-                            AppState::apply(cx, |s| s.commit_eq_preset(idx));
-                        });
-                    if current_preset == idx {
-                        btn = btn.primary();
-                    }
-                    btn
-                },
-            ))),
+            .child(muted_caption(
+                "Switch on-board DSP equalizer presets stored on the headset.",
+                pal,
+            ))
+            .child(choice_button_row(
+                "eq-preset",
+                presets,
+                current_preset,
+                online,
+                AppState::commit_eq_preset,
+            )),
     )
 }
-

@@ -339,39 +339,56 @@ pub fn channel_pool() -> ChannelPool {
     ChannelPool::with_backend(native_backend())
 }
 
+#[cfg(target_os = "linux")]
+fn push_deduped_bt_devices<T>(
+    out: &mut Vec<StandaloneDevice>,
+    discovered: &[T],
+    is_connected: impl Fn(&T) -> bool,
+    model_id: impl Fn(&T) -> &str,
+    to_standalone: impl Fn(&T) -> StandaloneDevice,
+) {
+    for dev in discovered {
+        let id = model_id(dev);
+        let has_online = discovered
+            .iter()
+            .any(|other| is_connected(other) && model_id(other) == id);
+        if !is_connected(dev) && has_online {
+            continue;
+        }
+        out.push(to_standalone(dev));
+    }
+}
+
 /// Enumerate this host's recognized standalone devices.
 pub async fn enumerate_standalone() -> Result<Vec<StandaloneDevice>, InventoryError> {
-    let mut devices = openlogi_device::inventory::standalone::enumerate_standalone(&*native_backend()).await?;
+    let mut devices =
+        openlogi_device::inventory::standalone::enumerate_standalone(&*native_backend()).await?;
     if let Ok(razer_mice) = openhid_razer::mouse::enumerate_razer_mice().await {
-        for mouse in &razer_mice {
-            devices.push(openhid_razer::mouse::standalone_device_from_razer_mouse(mouse));
-        }
+        devices.extend(
+            razer_mice
+                .iter()
+                .map(openhid_razer::mouse::standalone_device_from_razer_mouse),
+        );
     }
     #[cfg(target_os = "linux")]
     {
         if let Ok(qcy_devs) = openhid_qcy::transport::enumerate_bluez_qcy_devices().await {
-            let has_online_for_model = |model_id: &str| {
-                qcy_devs.iter().any(|d| d.connected && d.model.model_id == model_id)
-            };
-            for qcy in &qcy_devs {
-                if !qcy.connected && has_online_for_model(qcy.model.model_id) {
-                    continue;
-                }
-                devices.push(openhid_qcy::device::standalone_device_from_qcy(qcy));
-            }
+            push_deduped_bt_devices(
+                &mut devices,
+                &qcy_devs,
+                |d| d.connected,
+                |d| d.model.model_id,
+                openhid_qcy::device::standalone_device_from_qcy,
+            );
         }
         if let Ok(razer_devs) = openhid_razer::transport::enumerate_bluez_razer_devices().await {
-            let has_online_for_model = |model_id: &str| {
-                razer_devs
-                    .iter()
-                    .any(|d| d.connected && d.model.model_id == model_id)
-            };
-            for razer in &razer_devs {
-                if !razer.connected && has_online_for_model(razer.model.model_id) {
-                    continue;
-                }
-                devices.push(openhid_razer::device::standalone_device_from_razer(razer));
-            }
+            push_deduped_bt_devices(
+                &mut devices,
+                &razer_devs,
+                |d| d.connected,
+                |d| d.model.model_id,
+                openhid_razer::device::standalone_device_from_razer,
+            );
         }
     }
     Ok(devices)
