@@ -57,7 +57,7 @@ fn escape_systemd_exec_plain_path_unchanged() {
 fn systemctl_arguments_render_as_a_command_suffix() {
     assert_eq!(
         SystemctlArgsDisplay(&["enable", UNIT_NAME]).to_string(),
-        "enable openlogi-agent.service"
+        "enable openhid-bt-agent.service"
     );
 }
 

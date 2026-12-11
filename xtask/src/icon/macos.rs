@@ -161,8 +161,8 @@ impl IconPipeline for AppBundle {
 /// This icon's Icon Composer document, relative to the repository root.
 fn document(icon: AppIcon) -> &'static str {
     match icon {
-        AppIcon::Openlogi => "design/icon/openlogi.icon",
-        AppIcon::Prism => "design/icon/openlogi-prism.icon",
+        AppIcon::Openlogi => "design/icon/openhid-bt.icon",
+        AppIcon::Prism => "design/icon/openhid-bt-prism.icon",
     }
 }
 

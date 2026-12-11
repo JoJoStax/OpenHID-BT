@@ -23,4 +23,4 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 
 echo "OpenLogi installed. Enable the background agent for your user with:"
-echo "  systemctl --user enable --now openlogi-agent.service"
+echo "  systemctl --user enable --now openhid-bt-agent.service"

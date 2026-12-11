@@ -39,7 +39,7 @@ fn detect_in(executable: &Path, msi_location: Option<&Path>) -> InstallationSour
         return InstallationSource::Unknown;
     };
     if is_installed_gui_exe(directory, executable)
-        && std::fs::read(directory.join("openlogi-installation.json"))
+        && std::fs::read(directory.join("openhid-bt-installation.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Marker>(&bytes).ok())
             .is_some_and(|marker| marker.source == PortableSource::WindowsPortable)

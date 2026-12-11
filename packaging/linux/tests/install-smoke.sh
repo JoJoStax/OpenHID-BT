@@ -16,7 +16,7 @@ MOCK_LOG=${WORK_DIR}/commands.log
 MOCK_CURL_LOG=${WORK_DIR}/curl.log
 MOCK_MINISIGN_LOG=${WORK_DIR}/minisign.log
 MOCK_PACKAGE_PATH=${WORK_DIR}/package-path
-MOCK_SERVICE_CAPTURE=${WORK_DIR}/openlogi-agent.service
+MOCK_SERVICE_CAPTURE=${WORK_DIR}/openhid-bt-agent.service
 OUTPUT=${WORK_DIR}/output
 
 cleanup() {
@@ -166,7 +166,7 @@ for argument do
   previous=$last
   last=$argument
 done
-if [ "$last" = /usr/lib/systemd/user/openlogi-agent.service ]; then
+if [ "$last" = /usr/lib/systemd/user/openhid-bt-agent.service ]; then
   cp "$previous" "$MOCK_SERVICE_CAPTURE"
 fi
 EOF
@@ -271,7 +271,7 @@ assert_contains "$MOCK_CURL_LOG" '/download/v9.8.7/SHA256SUMS'
 assert_contains "$MOCK_MINISIGN_LOG" 'minisign -V -P RWRRkFtw+rqkvTlCTGKUszSE5dX9CK1teaQD45jO4P9rYlWLO4/nHVUF -m '
 assert_contains "$MOCK_LOG" 'sudo apt-get install -y '
 assert_contains "$MOCK_LOG" 'systemctl --user daemon-reload'
-assert_contains "$MOCK_LOG" 'systemctl --user enable --now openlogi-agent.service'
+assert_contains "$MOCK_LOG" 'systemctl --user enable --now openhid-bt-agent.service'
 assert_contains "$OUTPUT" 'Authenticated and verified openlogi-v9.8.7-linux-amd64.deb before privilege escalation.'
 [ "$(grep -c '^sudo ' "$MOCK_LOG")" -eq 1 ]
 installed_temp=$(cat "$MOCK_PACKAGE_PATH")
@@ -304,7 +304,7 @@ done
 reset_logs
 dash "$INSTALLER" --version 1.2.3 --package-manager rpm --dry-run >"$OUTPUT"
 assert_contains "$OUTPUT" 'Would run: sudo rpm -Uvh '
-assert_contains "$OUTPUT" 'Would run: systemctl --user enable --now openlogi-agent.service'
+assert_contains "$OUTPUT" 'Would run: systemctl --user enable --now openhid-bt-agent.service'
 [ ! -s "$MOCK_LOG" ]
 
 # A bad package signature must fail before checksum acceptance, sudo, or the
@@ -337,13 +337,13 @@ mkdir -p \
   "${SOURCE_REPO}/design/icon" \
   "${SOURCE_REPO}/target/release"
 cp "$INSTALLER" "${SOURCE_REPO}/packaging/linux/install.sh"
-cp "${REPO_ROOT}/packaging/linux/udev/70-openlogi.rules" \
-  "${SOURCE_REPO}/packaging/linux/udev/70-openlogi.rules"
-cp "${REPO_ROOT}/packaging/linux/systemd/openlogi-agent.service" \
-  "${SOURCE_REPO}/packaging/linux/systemd/openlogi-agent.service"
-cp "${REPO_ROOT}/packaging/linux/desktop/openlogi.desktop" \
-  "${SOURCE_REPO}/packaging/linux/desktop/openlogi.desktop"
-: >"${SOURCE_REPO}/design/icon/openlogi.png"
+cp "${REPO_ROOT}/packaging/linux/udev/70-openhid-bt.rules" \
+  "${SOURCE_REPO}/packaging/linux/udev/70-openhid-bt.rules"
+cp "${REPO_ROOT}/packaging/linux/systemd/openhid-bt-agent.service" \
+  "${SOURCE_REPO}/packaging/linux/systemd/openhid-bt-agent.service"
+cp "${REPO_ROOT}/packaging/linux/desktop/openhid-bt.desktop" \
+  "${SOURCE_REPO}/packaging/linux/desktop/openhid-bt.desktop"
+: >"${SOURCE_REPO}/design/icon/openhid-bt.png"
 for binary in openlogi openlogi-desktop openlogi-overlay openlogi-agent; do
   printf '#!/bin/sh\n' >"${SOURCE_REPO}/target/release/${binary}"
   chmod +x "${SOURCE_REPO}/target/release/${binary}"
@@ -355,11 +355,11 @@ dash "${SOURCE_REPO}/packaging/linux/install.sh" \
 for binary in openlogi openlogi-desktop openlogi-overlay openlogi-agent; do
   assert_contains "$MOCK_LOG" "/target/release/${binary} ${SOURCE_PREFIX}/bin/${binary}"
 done
-assert_contains "$MOCK_LOG" '/etc/udev/rules.d/70-openlogi.rules'
-assert_contains "$MOCK_LOG" '/usr/lib/systemd/user/openlogi-agent.service'
-assert_contains "$MOCK_LOG" '/usr/share/applications/openlogi.desktop'
-assert_contains "$MOCK_LOG" '/usr/share/icons/hicolor/1024x1024/apps/openlogi.png'
+assert_contains "$MOCK_LOG" '/etc/udev/rules.d/70-openhid-bt.rules'
+assert_contains "$MOCK_LOG" '/usr/lib/systemd/user/openhid-bt-agent.service'
+assert_contains "$MOCK_LOG" '/usr/share/applications/openhid-bt.desktop'
+assert_contains "$MOCK_LOG" '/usr/share/icons/hicolor/1024x1024/apps/openhid-bt.png'
 assert_contains "$MOCK_SERVICE_CAPTURE" "ExecStart=${SOURCE_PREFIX}/bin/openlogi-agent"
-assert_contains "$MOCK_LOG" 'systemctl --user enable --now openlogi-agent.service'
+assert_contains "$MOCK_LOG" 'systemctl --user enable --now openhid-bt-agent.service'
 
 printf '%s\n' 'install.sh smoke tests passed'

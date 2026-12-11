@@ -72,8 +72,8 @@ Panel selection and settings writes follow `.agents/rules/gui.md`.
   and copies its `themes/` into `OUT_DIR`, because the compiled crate does not
   ship them. **Do not vendor copies of those themes into this repo.**
   `OPENLOGI_THEMES_DIR` overrides the lookup.
-- `themes/openlogi.json` is the app's own theme, layered on that upstream set.
-- `bundle/` holds `OpenLogi.entitlements` and one `Info.plist` per bundled
+- `themes/openhid-bt.json` is the app's own theme, layered on that upstream set.
+- `bundle/` holds `OpenHID-BT.entitlements` and one `Info.plist` per bundled
   binary (`desktop-dev`, `agent-release`, `overlay-release`). `cargo xtask`
   packaging reads them; they are the app's macOS identity, not decoration —
   changing one changes what TCC sees. See

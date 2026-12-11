@@ -126,7 +126,7 @@ pub(super) fn sign_app_with_timestamp(
 
 /// Path to the GUI/CLI entitlements (camera hardened-runtime exception).
 fn camera_entitlements_path(root: &Path) -> PathBuf {
-    root.join("crates/openlogi-desktop/bundle/OpenLogi.entitlements")
+    root.join("crates/openlogi-desktop/bundle/OpenHID-BT.entitlements")
 }
 
 /// Sign one target with the hardened runtime and the requested timestamp mode.

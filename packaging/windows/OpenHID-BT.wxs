@@ -15,7 +15,7 @@
       OverlayExeFile path to the signed openlogi-overlay exe to package
       CliExeFile    path to the signed openlogi (CLI) exe to package
       IconFile      optional override for the app .ico (Add/Remove Programs
-                    entry); defaults to the committed design/icon/openlogi.ico
+                    entry); defaults to the committed design/icon/openhid-bt.ico
                     below, so the release workflow needs no extra define
 
   - Requires WixToolset.UI.wixext (the progress-only dialog flow) and
@@ -36,9 +36,9 @@
 <?endif?>
 
 <!-- Resolved relative to this .wxs, so a plain
-     `wix build packaging\windows\OpenLogi.wxs` finds it from any cwd. -->
+     `wix build packaging\windows\OpenHID-BT.wxs` finds it from any cwd. -->
 <?ifndef IconFile ?>
-  <?define IconFile = "$(sys.SOURCEFILEDIR)..\..\design\icon\openlogi.ico" ?>
+  <?define IconFile = "$(sys.SOURCEFILEDIR)..\..\design\icon\openhid-bt.ico" ?>
 <?endif?>
 
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"

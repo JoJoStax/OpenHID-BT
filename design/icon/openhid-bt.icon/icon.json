@@ -7,7 +7,7 @@
       "layers" : [
         {
           "glass" : false,
-          "image-name" : "OpenLogi.png",
+          "image-name" : "OpenHID-BT.png",
           "name" : "OpenLogi"
         }
       ],

@@ -8,7 +8,7 @@
 # for a build from source.
 #
 # Enable for the current user:
-#   systemctl --user enable --now openlogi-agent.service
+#   systemctl --user enable --now openhid-bt-agent.service
 
 [Unit]
 Description=OpenHID/BT background agent (Logitech HID++ & Bluetooth peripheral control)

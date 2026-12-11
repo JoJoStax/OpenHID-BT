@@ -185,7 +185,7 @@ impl fmt::Display for ReleaseTag {
 /// stable release replaces the beta.
 ///
 /// Windows Installer ignores the fourth field when it compares versions, so
-/// every beta after `B` looks like `B` to it. `OpenLogi.wxs` sets
+/// every beta after `B` looks like `B` to it. `OpenHID-BT.wxs` sets
 /// `AllowSameVersionUpgrades` for that reason.
 ///
 /// The order is Sparkle's: field by field, and a version without a fourth

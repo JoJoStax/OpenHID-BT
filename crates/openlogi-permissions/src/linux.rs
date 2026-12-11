@@ -227,7 +227,7 @@ impl EventNodes for SystemNodes {
 }
 
 /// udev's answer to whether an event node is a mouse: the `ID_INPUT_MOUSE`
-/// property that `70-openlogi.rules` matches before it tags a node `uaccess`.
+/// property that `70-openhid-bt.rules` matches before it tags a node `uaccess`.
 ///
 /// Only [`UdevMouse::NotMouse`] takes a node out of the probe. Without a record
 /// (no udev, or a sandbox that hides its database) the capability test decides

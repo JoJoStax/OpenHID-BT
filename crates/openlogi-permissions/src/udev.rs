@@ -42,14 +42,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The rules every package installs, byte for byte.
-const RULES: &str = include_str!("../../../packaging/linux/udev/70-openlogi.rules");
+const RULES: &str = include_str!("../../../packaging/linux/udev/70-openhid-bt.rules");
 
 /// Where the packages and `install.sh` put [`RULES`].
 const RULES_DIR: &str = "/etc/udev/rules.d";
-const RULES_FILE: &str = "70-openlogi.rules";
+const RULES_FILE: &str = "70-openhid-bt.rules";
 
 /// Not a `.rules` name, so udev never reads a partly written file.
-const STAGING_FILE: &str = ".70-openlogi.rules.tmp";
+const STAGING_FILE: &str = ".70-openhid-bt.rules.tmp";
 
 /// The only argument of the root half's command line.
 const INSTALL_ARG: &str = "--install-udev-rules";
@@ -220,7 +220,7 @@ pub enum InstallError {
     },
 }
 
-/// The root half: install the bundled `70-openlogi.rules` into
+/// The root half: install the bundled `70-openhid-bt.rules` into
 /// `/etc/udev/rules.d`, reload udev, and re-run the rules for the nodes they
 /// cover. Needs root.
 ///

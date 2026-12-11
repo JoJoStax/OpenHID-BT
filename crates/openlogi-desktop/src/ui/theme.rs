@@ -127,7 +127,7 @@ pub const GALLERY_PHOTO_H: f32 = 196.;
 /// These are now *derived from the active gpui-component theme's semantic
 /// tokens* (see [`palette`]), so the hand-painted surfaces re-skin with whatever
 /// theme the user selects in Settings → Appearance — the same `cx.theme()` the
-/// framework widgets read. The bundled "OpenLogi" theme (`themes/openlogi.json`)
+/// framework widgets read. The bundled "OpenLogi" theme (`themes/openhid-bt.json`)
 /// provides the default values for those roles.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
@@ -357,7 +357,7 @@ pub fn palette(cx: &App) -> Palette {
 /// checkout into `OUT_DIR` and generates the `UPSTREAM_THEME_JSON` list included
 /// just below (gpui-component doesn't ship them inside its compiled crate, so
 /// they must be embedded to be selectable).
-const OPENLOGI_THEME_JSON: &str = include_str!("../../themes/openlogi.json");
+const OPENLOGI_THEME_JSON: &str = include_str!("../../themes/openhid-bt.json");
 
 // Defines `static UPSTREAM_THEME_JSON: &[&str]` from build-time-embedded copies.
 include!(concat!(env!("OUT_DIR"), "/builtin_themes.rs"));

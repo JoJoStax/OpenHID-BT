@@ -33,14 +33,14 @@ install -m 0755 "${ROOT_DIR}/target/release/openhid-agent" "${APPDIR}/usr/bin/op
 install -m 0755 "${ROOT_DIR}/target/release/openhid-overlay" "${APPDIR}/usr/bin/openhid-overlay"
 install -m 0755 "${ROOT_DIR}/target/release/openhid" "${APPDIR}/usr/bin/openhid"
 
-install -m 0644 "${ROOT_DIR}/packaging/linux/desktop/openlogi.desktop" "${APPDIR}/openlogi.desktop"
-install -m 0644 "${ROOT_DIR}/packaging/linux/desktop/openlogi.desktop" "${APPDIR}/usr/share/applications/openlogi.desktop"
-install -m 0644 "${ROOT_DIR}/packaging/linux/udev/70-openlogi.rules" "${APPDIR}/usr/share/openhid/udev/70-openlogi.rules"
+install -m 0644 "${ROOT_DIR}/packaging/linux/desktop/openhid-bt.desktop" "${APPDIR}/openhid-bt.desktop"
+install -m 0644 "${ROOT_DIR}/packaging/linux/desktop/openhid-bt.desktop" "${APPDIR}/usr/share/applications/openhid-bt.desktop"
+install -m 0644 "${ROOT_DIR}/packaging/linux/udev/70-openhid-bt.rules" "${APPDIR}/usr/share/openhid/udev/70-openhid-bt.rules"
 
-install -m 0644 "${ROOT_DIR}/design/icon/openlogi-128.png" "${APPDIR}/usr/share/icons/hicolor/128x128/apps/openlogi.png"
-install -m 0644 "${ROOT_DIR}/design/icon/openlogi-256.png" "${APPDIR}/usr/share/icons/hicolor/256x256/apps/openlogi.png"
-install -m 0644 "${ROOT_DIR}/design/icon/openlogi-512.png" "${APPDIR}/usr/share/icons/hicolor/512x512/apps/openlogi.png"
-install -m 0644 "${ROOT_DIR}/design/icon/openlogi-256.png" "${APPDIR}/openlogi.png"
+install -m 0644 "${ROOT_DIR}/design/icon/openhid-bt-128.png" "${APPDIR}/usr/share/icons/hicolor/128x128/apps/openhid-bt.png"
+install -m 0644 "${ROOT_DIR}/design/icon/openhid-bt-256.png" "${APPDIR}/usr/share/icons/hicolor/256x256/apps/openhid-bt.png"
+install -m 0644 "${ROOT_DIR}/design/icon/openhid-bt-512.png" "${APPDIR}/usr/share/icons/hicolor/512x512/apps/openhid-bt.png"
+install -m 0644 "${ROOT_DIR}/design/icon/openhid-bt-256.png" "${APPDIR}/openhid-bt.png"
 
 cat > "${APPDIR}/AppRun" <<'EOF'
 #!/usr/bin/env bash
@@ -49,7 +49,7 @@ HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="${HERE}/usr/bin:${PATH}"
 
 if [[ "${1:-}" == "--udev-rules" ]]; then
-  cat "${HERE}/usr/share/openhid/udev/70-openlogi.rules"
+  cat "${HERE}/usr/share/openhid/udev/70-openhid-bt.rules"
   exit 0
 fi
 

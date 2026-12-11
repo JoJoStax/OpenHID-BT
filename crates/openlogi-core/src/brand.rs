@@ -212,7 +212,7 @@ pub fn is_dev_id(id: &str) -> bool {
 /// Both identifier shapes are recognised: the bundle-id family above (macOS
 /// bundle ids, and the `WM_CLASS` / `app_id` the GUI advertises on Linux), dev
 /// builds included; and the Windows executable path, matched on its file name
-/// — the installed names from `packaging/windows/OpenLogi.wxs` (which carries
+/// — the installed names from `packaging/windows/OpenHID-BT.wxs` (which carries
 /// its own literal copy, since it can't reference Rust — keep the two in sync)
 /// plus the cargo artifact name a dev build's GUI runs under.
 #[must_use]

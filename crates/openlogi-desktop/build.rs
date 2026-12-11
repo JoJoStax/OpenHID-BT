@@ -75,7 +75,7 @@ fn embed_windows_resources() {
     // rc.exe treats `\` in string literals as escapes; forward slashes are
     // accepted by every resource compiler embed-resource can drive.
     let icon = manifest_dir
-        .join("../../design/icon/openlogi.ico")
+        .join("../../design/icon/openhid-bt.ico")
         .display()
         .to_string()
         .replace('\\', "/");
@@ -134,7 +134,7 @@ END
 /// The set is read rather than listed: upstream both adds themes and retires
 /// them, and a hard-coded list turns either into a broken build or a theme
 /// silently missing from the picker the next time the pin moves. Our own
-/// `themes/openlogi.json` lives in this repo, so nothing is filtered out here.
+/// `themes/openhid-bt.json` lives in this repo, so nothing is filtered out here.
 fn upstream_theme_stems(dir: &Path) -> Vec<String> {
     println!("cargo:rerun-if-changed={}", dir.display());
     let entries = fs::read_dir(dir)

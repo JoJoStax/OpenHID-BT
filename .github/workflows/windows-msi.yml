@@ -68,7 +68,7 @@ jobs:
           $msiName = "OpenHID-BT-$version-windows-${{ matrix.arch }}.msi"
           $msiPath = "dist\$msiName"
 
-          wix build packaging\windows\OpenLogi.wxs `
+          wix build packaging\windows\OpenHID-BT.wxs `
             -ext WixToolset.UI.wixext `
             -ext WixToolset.Util.wixext `
             -arch ${{ matrix.msi_platform }} `

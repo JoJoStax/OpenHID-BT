@@ -13,7 +13,7 @@ devenv shell -- cargo run -p xtask -- <command>
 
 - `ci [--list] [--dry-run] [JOB…]` — reproduce the `ci.yml` jobs this host can
   run; a job it cannot is skipped with a reason, never passed.
-- `macos icon` — compile `design/icon/openlogi.icon` into the `AppIcon.icns` and
+- `macos icon` — compile `design/icon/openhid-bt.icon` into the `AppIcon.icns` and
   `Assets.car` under `crates/openlogi-desktop/icon/`.
 - `macos bundle [--channel dev|production]` — build `OpenLogi.app` and embed the
   agent and overlay helpers.

@@ -7,8 +7,8 @@
 //!
 //! macOS is the pipeline that exists ([`macos::AppBundle`]). The other two get
 //! their icons without a build step today: Windows embeds `design/icon/
-//! openlogi.ico` into each executable through its build script, and Linux
-//! installs `design/icon/openlogi.png` from `packaging/linux/nfpm.yaml`. When
+//! openhid-bt.ico` into each executable through its build script, and Linux
+//! installs `design/icon/openhid-bt.png` from `packaging/linux/nfpm.yaml`. When
 //! either grows one — a per-variant `.ico`, a hicolor tree — it implements this
 //! trait rather than inventing its own vocabulary.
 

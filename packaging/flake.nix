@@ -73,7 +73,7 @@
         assert enabled.systemd.user.services.openlogi-agent.partOf == [ "graphical-session.target" ];
         assert manual.systemd.user.services.openlogi-agent.partOf == [ ];
         assert
-          enabled.systemd.user.services.openlogi-agent.serviceConfig.ExecStart
+          enabled.systemd.user.services.openhid-bt-agent.serviceConfig.ExecStart
           == "${package}/bin/openlogi-agent";
         pkgs.runCommand "openlogi-nixos-module-check" { } ''
           touch "$out"

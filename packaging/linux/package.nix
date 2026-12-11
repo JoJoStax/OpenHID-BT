@@ -172,25 +172,25 @@ rustPlatform.buildRustPackage {
       install -Dm755 "$releaseDir/$binary" "$out/bin/$binary"
     done
 
-    install -Dm644 packaging/linux/desktop/openlogi.desktop \
-      "$out/share/applications/openlogi.desktop"
+    install -Dm644 packaging/linux/desktop/openhid-bt.desktop \
+      "$out/share/applications/openhid-bt.desktop"
     # Every standard indexed hicolor size: a stock `hicolor/index.theme`
     # stops at 512x512, so an icon installed only under `1024x1024/apps` is
     # invisible to launchers that resolve by theme index.
-    install -Dm644 design/icon/openlogi.png \
-      "$out/share/icons/hicolor/1024x1024/apps/openlogi.png"
+    install -Dm644 design/icon/openhid-bt.png \
+      "$out/share/icons/hicolor/1024x1024/apps/openhid-bt.png"
     for size in 512 256 128 64 48 32 16; do
       install -Dm644 "design/icon/openlogi-$size.png" \
-        "$out/share/icons/hicolor/''${size}x''${size}/apps/openlogi.png"
+        "$out/share/icons/hicolor/''${size}x''${size}/apps/openhid-bt.png"
     done
-    install -Dm644 packaging/linux/udev/70-openlogi.rules \
-      "$out/lib/udev/rules.d/70-openlogi.rules"
-    install -Dm644 packaging/linux/systemd/openlogi-agent.service \
-      "$out/share/systemd/user/openlogi-agent.service"
+    install -Dm644 packaging/linux/udev/70-openhid-bt.rules \
+      "$out/lib/udev/rules.d/70-openhid-bt.rules"
+    install -Dm644 packaging/linux/systemd/openhid-bt-agent.service \
+      "$out/share/systemd/user/openhid-bt-agent.service"
     install -Dm644 LICENSE-APACHE "$out/share/licenses/openlogi/LICENSE-APACHE"
     install -Dm644 LICENSE-MIT "$out/share/licenses/openlogi/LICENSE-MIT"
 
-    substituteInPlace "$out/share/systemd/user/openlogi-agent.service" \
+    substituteInPlace "$out/share/systemd/user/openhid-bt-agent.service" \
       --replace-fail \
         "ExecStart=/usr/bin/openlogi-agent" \
         "ExecStart=$out/bin/openlogi-agent"
@@ -209,14 +209,14 @@ rustPlatform.buildRustPackage {
       test -x "$out/bin/$binary"
     done
     test ! -e "$out/bin/openlogi-agent-mock"
-    test -f "$out/lib/udev/rules.d/70-openlogi.rules"
-    test -f "$out/share/applications/openlogi.desktop"
+    test -f "$out/lib/udev/rules.d/70-openhid-bt.rules"
+    test -f "$out/share/applications/openhid-bt.desktop"
     for size in 1024 512 256 128 64 48 32 16; do
-      test -f "$out/share/icons/hicolor/''${size}x''${size}/apps/openlogi.png"
+      test -f "$out/share/icons/hicolor/''${size}x''${size}/apps/openhid-bt.png"
     done
     grep -Fqx \
       "ExecStart=$out/bin/openlogi-agent" \
-      "$out/share/systemd/user/openlogi-agent.service"
+      "$out/share/systemd/user/openhid-bt-agent.service"
   '';
 
   meta = {

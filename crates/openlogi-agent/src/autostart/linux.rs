@@ -7,8 +7,8 @@
 //! package script can clean a home directory.
 //!
 //! Otherwise a systemd **user** unit at
-//! `$XDG_DATA_HOME/systemd/user/openlogi-agent.service` (default
-//! `~/.local/share/systemd/user/openlogi-agent.service`) is written/removed,
+//! `$XDG_DATA_HOME/systemd/user/openhid-bt-agent.service` (default
+//! `~/.local/share/systemd/user/openhid-bt-agent.service`) is written/removed,
 //! then `systemctl --user daemon-reload` and `enable`/`disable` are called.
 //! That is the tier systemd reserves for units installed *on* a user's behalf;
 //! `$XDG_CONFIG_HOME/systemd/user` outranks it and belongs to the user, so a
@@ -47,7 +47,7 @@ pub(super) fn reconcile(enabled: bool) {
 }
 
 /// Name of the systemd user unit file.
-const UNIT_NAME: &str = "openlogi-agent.service";
+const UNIT_NAME: &str = "openhid-bt-agent.service";
 
 /// Unit directories to fall back on when systemd cannot be asked for the real
 /// load path, highest precedence first.
@@ -319,8 +319,8 @@ fn disable_unit_if_ours() {
 }
 
 /// Path to the generated unit:
-/// `$XDG_DATA_HOME/systemd/user/openlogi-agent.service`
-/// (default `~/.local/share/systemd/user/openlogi-agent.service`).
+/// `$XDG_DATA_HOME/systemd/user/openhid-bt-agent.service`
+/// (default `~/.local/share/systemd/user/openhid-bt-agent.service`).
 ///
 /// The *data* tier, not `$XDG_CONFIG_HOME`: systemd ranks it below the user's
 /// own config directory, so a unit the user writes by hand always wins over
