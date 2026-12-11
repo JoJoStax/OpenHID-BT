@@ -1051,6 +1051,72 @@ impl Request for StopFlowPairing {
     fn deliver(self, _: Result<Self::Answer, Unavailable>, _: &UpdateSender) {}
 }
 
+/// List OS-paired Bluetooth devices for Co-op Bluetooth mode.
+pub struct ListBluetoothDevices;
+
+impl Request for ListBluetoothDevices {
+    type Answer = Result<Vec<openlogi_ipc::CoopBluetoothDevice>, String>;
+
+    async fn call(&self, client: &AgentClient) -> Result<Self::Answer, RpcError> {
+        client.list_bluetooth_devices(context::current()).await
+    }
+
+    fn deliver(self, outcome: Result<Self::Answer, Unavailable>, updates: &UpdateSender) {
+        let res = match outcome {
+            Ok(inner) => inner,
+            Err(_) => Err("Agent unreachable".to_owned()),
+        };
+        let _ = updates.send(GuiUpdate::CoopBluetoothDevices(res));
+    }
+}
+
+/// Disconnect and optionally unpair Bluetooth devices for Co-op handoff.
+pub struct HandoffBluetoothDevices {
+    pub target_name: String,
+    pub device_addresses: Vec<String>,
+    pub unpair: bool,
+}
+
+impl Request for HandoffBluetoothDevices {
+    type Answer = Result<openlogi_ipc::BluetoothHandoffOutcome, String>;
+
+    async fn call(&self, client: &AgentClient) -> Result<Self::Answer, RpcError> {
+        client
+            .handoff_bluetooth_devices(
+                context::current(),
+                self.target_name.clone(),
+                self.device_addresses.clone(),
+                self.unpair,
+            )
+            .await
+    }
+
+    fn deliver(self, outcome: Result<Self::Answer, Unavailable>, updates: &UpdateSender) {
+        let res = match outcome {
+            Ok(inner) => inner,
+            Err(_) => Err("Agent unreachable".to_owned()),
+        };
+        let _ = updates.send(GuiUpdate::CoopBluetoothHandoff(res));
+    }
+}
+
+/// Pair and connect a Bluetooth device on this computer.
+pub struct PairBluetoothDevice {
+    pub address: String,
+}
+
+impl Request for PairBluetoothDevice {
+    type Answer = Result<(), String>;
+
+    async fn call(&self, client: &AgentClient) -> Result<Self::Answer, RpcError> {
+        client
+            .pair_bluetooth_device(context::current(), self.address.clone())
+            .await
+    }
+
+    fn deliver(self, _: Result<Self::Answer, Unavailable>, _: &UpdateSender) {}
+}
+
 /// Remove one pairing from its receiver, answered as
 /// [`GuiUpdate::DeviceUnpaired`] so local state changes only once the
 /// receiver has let the pairing go.
@@ -1178,6 +1244,9 @@ commands! {
     ConfirmFlowPairing,
     CancelFlowPairing,
     StopFlowPairing,
+    ListBluetoothDevices,
+    HandoffBluetoothDevices,
+    PairBluetoothDevice,
     #[cfg(all(target_os = "macos", debug_assertions))]
     PollEventMonitor,
 }

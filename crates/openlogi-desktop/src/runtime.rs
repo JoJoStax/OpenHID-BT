@@ -331,6 +331,12 @@ impl Runtime {
             ipc::GuiUpdate::FlowPairingRefused(refusal) => cx.update(|cx| {
                 AppState::apply(cx, |state| state.apply_flow_pairing_refusal(refusal));
             }),
+            ipc::GuiUpdate::CoopBluetoothDevices(res) => cx.update(|cx| {
+                AppState::apply(cx, |state| state.apply_coop_bluetooth_devices(res));
+            }),
+            ipc::GuiUpdate::CoopBluetoothHandoff(res) => cx.update(|cx| {
+                AppState::apply(cx, |state| state.apply_coop_bluetooth_handoff(res));
+            }),
             ipc::GuiUpdate::ConfigLoadResult { result } => {
                 cx.update(|cx| apply_config_load(result, cx));
             }

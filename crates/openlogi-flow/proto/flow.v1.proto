@@ -386,6 +386,10 @@ message HandoffRequest {
   EntryPoint entry = 3;
   // Sender wall clock, unix milliseconds. Diagnostics only.
   uint64 sent_at_ms = 4;
+  // When true, the sender released these Bluetooth devices (unpaired/disconnected)
+  // and asks the receiver to pair/connect to `bluetooth_addresses`.
+  bool bluetooth_mode = 5;
+  repeated string bluetooth_addresses = 6;
 }
 
 // Where the cursor should materialize on the receiver.

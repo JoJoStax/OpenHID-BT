@@ -41,8 +41,9 @@ pub use file::{ConfigError, ConfigFile};
 #[cfg(all(test, feature = "fs"))]
 use file::{backup_existing_config, config_backup_path};
 pub use flow::{
-    FlowConfig, FlowConfigError, FlowConfigParts, FlowDevice, FlowEdge, FlowHostSlot, FlowLayout,
-    FlowPeer, FlowPeerName, FlowPublicKey, SELF_CHANNEL,
+    BluetoothTargetKind, FlowBluetoothDevice, FlowBluetoothTarget, FlowConfig, FlowConfigError,
+    FlowConfigParts, FlowDevice, FlowEdge, FlowHostSlot, FlowLayout, FlowPeer, FlowPeerName,
+    FlowPublicKey, FlowSwitchMode, SELF_CHANNEL,
 };
 pub use function_key::FunctionKey;
 pub use identity::canonical_device_key;

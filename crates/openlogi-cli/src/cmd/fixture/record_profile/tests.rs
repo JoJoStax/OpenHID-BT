@@ -459,6 +459,27 @@ impl Agent for TestAgent {
         unreachable!("profile capture must not drive the Actions Ring")
     }
 
+    async fn list_bluetooth_devices(
+        self,
+        _: TarpcContext,
+    ) -> Result<Vec<openlogi_ipc::CoopBluetoothDevice>, String> {
+        unreachable!("profile capture must not list Bluetooth devices")
+    }
+
+    async fn handoff_bluetooth_devices(
+        self,
+        _: TarpcContext,
+        _target_name: String,
+        _device_addresses: Vec<String>,
+        _unpair: bool,
+    ) -> Result<openlogi_ipc::BluetoothHandoffOutcome, String> {
+        unreachable!("profile capture must not hand off Bluetooth devices")
+    }
+
+    async fn pair_bluetooth_device(self, _: TarpcContext, _address: String) -> Result<(), String> {
+        unreachable!("profile capture must not pair Bluetooth devices")
+    }
+
     async fn reload_saved_config(
         self,
         _: TarpcContext,

@@ -29,6 +29,7 @@ openhid-razer = { path = "../openhid-razer" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 openhid-qcy = { path = "../openhid-qcy" }
+zbus = "5"
 
 # Native Win32 HID report writes (windows_hid.rs) — a fallback for async-hid's
 # write path on Windows, plus the composite short/long endpoint handling in

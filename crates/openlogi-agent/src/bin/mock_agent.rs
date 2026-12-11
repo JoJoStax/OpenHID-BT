@@ -1602,6 +1602,44 @@ impl Agent for MockAgent {
     ) -> Result<(), ActionRingCommandError> {
         Err(ActionRingCommandError::SessionNotFound)
     }
+
+    async fn list_bluetooth_devices(
+        self,
+        _: Context,
+    ) -> Result<Vec<openlogi_ipc::CoopBluetoothDevice>, String> {
+        Ok(vec![
+            openlogi_ipc::CoopBluetoothDevice {
+                address: "AA:BB:CC:11:22:33".into(),
+                name: "MX Master 3S".into(),
+                connected: true,
+                paired: true,
+            },
+            openlogi_ipc::CoopBluetoothDevice {
+                address: "AA:BB:CC:44:55:66".into(),
+                name: "MX Keys Mini".into(),
+                connected: true,
+                paired: true,
+            },
+        ])
+    }
+
+    async fn handoff_bluetooth_devices(
+        self,
+        _: Context,
+        target_name: String,
+        device_addresses: Vec<String>,
+        _unpair: bool,
+    ) -> Result<openlogi_ipc::BluetoothHandoffOutcome, String> {
+        Ok(openlogi_ipc::BluetoothHandoffOutcome {
+            target_name,
+            released: device_addresses,
+            failed: Vec::new(),
+        })
+    }
+
+    async fn pair_bluetooth_device(self, _: Context, _address: String) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

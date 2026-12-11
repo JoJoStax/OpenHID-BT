@@ -16,6 +16,7 @@
 
 mod transport;
 
+pub mod bluetooth_handoff;
 pub mod host;
 pub mod lighting;
 pub mod permissions;

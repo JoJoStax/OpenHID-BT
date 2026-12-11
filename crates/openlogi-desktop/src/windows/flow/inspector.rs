@@ -13,11 +13,14 @@ use gpui_kit::component::{
     scroll::ScrollableElement as _,
     v_flex,
 };
-use openlogi_core::config::FlowPeerName;
+use openlogi_core::config::{
+    BluetoothTargetKind, FlowBluetoothTarget, FlowPeerName, FlowSwitchMode,
+};
 use openlogi_core::device::DeviceKind;
 
 use super::{FlowModel, FlowView, PeerModel, channel_segment, edge_label, link_dot, link_label};
 use crate::state::{AppState, FlowDeviceRow, FlowHost};
+use crate::ui::components::Toggle;
 use crate::ui::theme::{Palette, SelectableStyle as _, Typography as _};
 
 const EDGES: [openlogi_core::config::FlowEdge; 4] = [
@@ -38,6 +41,9 @@ pub(super) fn panel(
         FlowHost::Peer(name) => model
             .peer(name)
             .map(|peer| peer_section(model, peer, pal, cx)),
+        FlowHost::BtTarget(name) => model
+            .bt_target(name)
+            .map(|target| bt_target_section(model, target, pal, cx)),
         FlowHost::This => None,
     }
     .unwrap_or_else(|| this_section(model, pal, cx));
@@ -57,14 +63,21 @@ pub(super) fn panel(
 }
 
 fn this_section(model: &FlowModel, pal: Palette, cx: &App) -> gpui::AnyElement {
+    let is_bt = model.config.mode == FlowSwitchMode::Bluetooth;
     v_flex()
         .gap_5()
         .child(div().text_heading().child(tr!("flow.this_computer")))
-        .child(
-            section(tr!("flow.self_channels"))
-                .child(device_rows(model, &FlowHost::This, pal, cx))
-                .child(caption(tr!("flow.self_channels_hint"), pal)),
-        )
+        .when(!is_bt, |col| {
+            col.child(
+                section(tr!("flow.self_channels"))
+                    .child(device_rows(model, &FlowHost::This, pal, cx))
+                    .child(caption(tr!("flow.self_channels_hint"), pal)),
+            )
+        })
+        .when(is_bt, |col| col.child(bt_devices_section(model, pal)))
+        .when_some(model.bt_status.as_ref(), |col, status| {
+            col.child(caption(SharedString::from(status.clone()), pal))
+        })
         .into_any_element()
 }
 
@@ -237,4 +250,179 @@ fn open_remove_confirmation(window: &mut Window, cx: &mut App, peer: FlowPeerNam
                 }
             })
     });
+}
+
+fn bt_devices_section(model: &FlowModel, pal: Palette) -> gpui::Div {
+    let enrolled = model.config.bt_devices();
+    let header = h_flex()
+        .justify_between()
+        .items_center()
+        .child(div().text_subheading().child(tr!("flow.bt_devices")))
+        .child(
+            Button::new("coop-bt-refresh")
+                .outline()
+                .small()
+                .icon(IconName::Redo)
+                .label(tr!("flow.bt_refresh"))
+                .on_click(|_, _, cx| {
+                    AppState::apply(cx, AppState::refresh_coop_bluetooth_devices);
+                }),
+        );
+
+    let mut list = v_flex().gap_2();
+    if model.os_bt_devices.is_empty() {
+        list = list.child(caption(tr!("flow.bt_no_devices"), pal));
+    } else {
+        for (ix, dev) in model.os_bt_devices.iter().enumerate() {
+            let is_enrolled = enrolled
+                .iter()
+                .any(|e| e.address.eq_ignore_ascii_case(&dev.address));
+            let addr = dev.address.clone();
+            let name = dev.name.clone();
+            list = list.child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_body()
+                                    .truncate()
+                                    .child(SharedString::from(dev.name.clone())),
+                            )
+                            .child(caption(SharedString::from(dev.address.clone()), pal)),
+                    )
+                    .child(
+                        Toggle::new(format!("coop-bt-dev-{ix}"))
+                            .selected(is_enrolled)
+                            .on_change(move |enabled, _, cx| {
+                                let addr = addr.clone();
+                                let name = name.clone();
+                                let enabled = *enabled;
+                                AppState::apply(cx, move |state| {
+                                    state.commit_flow_toggle_bt_device(&addr, &name, enabled)
+                                });
+                            }),
+                    ),
+            );
+        }
+    }
+
+    v_flex()
+        .gap_2()
+        .child(header)
+        .child(list)
+        .child(caption(tr!("flow.bt_devices_hint"), pal))
+}
+
+fn bt_target_section(
+    model: &FlowModel,
+    target: &FlowBluetoothTarget,
+    pal: Palette,
+    cx: &Context<FlowView>,
+) -> gpui::AnyElement {
+    let name = SharedString::from(target.name.to_string());
+    let kind_label = match target.kind {
+        BluetoothTargetKind::Phone => tr!("flow.bt_kind_phone"),
+        BluetoothTargetKind::Tablet => tr!("flow.bt_kind_tablet"),
+        BluetoothTargetKind::Computer => tr!("flow.bt_kind_computer"),
+        BluetoothTargetKind::Other => tr!("flow.bt_kind_other"),
+    };
+    let enrolled_addrs: Vec<String> = model
+        .config
+        .bt_devices()
+        .iter()
+        .map(|d| d.address.clone())
+        .collect();
+    let has_bt_devices = !enrolled_addrs.is_empty();
+    let target_name = target.name.clone();
+    let target_name_str = target.name.to_string();
+    let remove_name = target.name.clone();
+
+    v_flex()
+        .gap_5()
+        .child(
+            v_flex()
+                .gap_1()
+                .child(div().text_heading().truncate().child(name))
+                .child(caption(kind_label, pal)),
+        )
+        .child(
+            section(tr!("flow.position"))
+                .child(
+                    ButtonGroup::new("coop-bt-edge").outline().small().children(
+                        [
+                            None,
+                            Some(EDGES[0]),
+                            Some(EDGES[1]),
+                            Some(EDGES[2]),
+                            Some(EDGES[3]),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(ix, edge)| {
+                            let chosen = target.edge == edge;
+                            let label = match edge {
+                                None => tr!("flow.channel_off"),
+                                Some(e) => edge_label(e),
+                            };
+                            let tname = target_name.clone();
+                            Button::new(SharedString::from(format!("coop-bt-edge-{ix}")))
+                                .label(label)
+                                .selected(chosen)
+                                .selected_segment(chosen, cx)
+                                .on_click(move |_, _, cx| {
+                                    let tname = tname.clone();
+                                    AppState::apply(cx, move |state| {
+                                        state.commit_flow_bt_target_edge(&tname, edge)
+                                    });
+                                })
+                        }),
+                    ),
+                )
+                .child(caption(tr!("flow.bt_edge_hint"), pal)),
+        )
+        .child(
+            v_flex()
+                .gap_2()
+                .child(
+                    Button::new("coop-bt-handoff-now")
+                        .primary()
+                        .small()
+                        .icon(Icon::empty().path("action-icons/bluetooth.svg"))
+                        .label(tr!("flow.bt_handoff_now", name => target_name_str.clone()))
+                        .on_click(move |_, _, cx| {
+                            if !has_bt_devices {
+                                return;
+                            }
+                            let tname = target_name_str.clone();
+                            let addrs = enrolled_addrs.clone();
+                            AppState::apply(cx, move |state| {
+                                state.handoff_coop_bluetooth_devices(tname, addrs, true)
+                            });
+                        }),
+                )
+                .when(!has_bt_devices, |col| {
+                    col.child(caption(tr!("flow.bt_select_devices_hint"), pal))
+                })
+                .when_some(model.bt_status.as_ref(), |col, status| {
+                    col.child(caption(SharedString::from(status.clone()), pal))
+                }),
+        )
+        .child(
+            Button::new("coop-bt-remove")
+                .outline()
+                .small()
+                .label(tr!("flow.remove_bt_target"))
+                .on_click(move |_, _, cx| {
+                    let remove_name = remove_name.clone();
+                    AppState::apply(cx, move |state| {
+                        state.commit_flow_remove_bt_target(&remove_name)
+                    });
+                }),
+        )
+        .into_any_element()
 }

@@ -9,28 +9,33 @@
 use std::collections::BTreeMap;
 
 use openlogi_core::config::{
-    FlowConfig, FlowConfigError, FlowDevice, FlowEdge, FlowHostSlot, FlowLayout, FlowPeerName,
+    BluetoothTargetKind, FlowBluetoothDevice, FlowBluetoothTarget, FlowConfig, FlowConfigError,
+    FlowDevice, FlowEdge, FlowHostSlot, FlowLayout, FlowPeerName, FlowSwitchMode,
 };
 use openlogi_core::device::DeviceKind;
 use openlogi_core::device_order::PhysicalDeviceKey;
 use openlogi_ipc::{
-    FlowLinkState, FlowPairTarget, FlowPairingCommandError, FlowPairingPhase, FlowStatus,
+    BluetoothHandoffOutcome, CoopBluetoothDevice, FlowLinkState, FlowPairTarget,
+    FlowPairingCommandError, FlowPairingPhase, FlowStatus,
 };
 use tracing::warn;
 
 use super::events::StateEvents;
 use super::{AppState, Load, StateEvent};
 use crate::services::ipc::{
-    CancelFlowPairing, Command, ConfirmFlowPairing, PairFlowPeer, StartFlowPairing, StopFlowPairing,
+    CancelFlowPairing, Command, ConfirmFlowPairing, HandoffBluetoothDevices, ListBluetoothDevices,
+    PairFlowPeer, StartFlowPairing, StopFlowPairing,
 };
 
-/// A computer one of a device's Easy-Switch channels leads to.
+/// A computer or Bluetooth target in Co-op.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FlowHost {
     /// This computer.
     This,
-    /// A paired peer.
+    /// A paired Co-op computer.
     Peer(FlowPeerName),
+    /// A non-agent Bluetooth target (phone, tablet, or standalone computer).
+    BtTarget(FlowPeerName),
 }
 
 /// A device the Flow window lists: one this computer knows that can switch
@@ -60,6 +65,7 @@ impl FlowDeviceRow {
         match host {
             FlowHost::This => Some(config.self_slot()),
             FlowHost::Peer(peer) => config.peer_slot(peer.as_str()),
+            FlowHost::BtTarget(_) => None,
         }
     }
 
@@ -279,6 +285,7 @@ pub(crate) fn with_channel(
             };
             Some(FlowDevice::new(device.clone(), self_slot, peers)?)
         }
+        (FlowHost::BtTarget(_), _) => return Ok(config.clone()),
     };
     match (index, entry) {
         (Some(index), Some(entry)) => {
@@ -486,6 +493,171 @@ impl AppState {
     /// Stop trusting `peer` and remove every reference to it.
     pub(crate) fn commit_flow_forget(&mut self, peer: &FlowPeerName) -> StateEvents {
         self.commit_flow("Flow peer removal", |flow| forgotten(flow, peer))
+    }
+
+    /// Switch Co-op between Easy-Switch and Bluetooth handoff modes.
+    pub(crate) fn commit_flow_mode(&mut self, mode: FlowSwitchMode) -> StateEvents {
+        self.commit_flow("Co-op mode", |flow| {
+            let mut flow = flow.clone();
+            flow.mode = mode;
+            Ok(flow)
+        })
+    }
+
+    /// Enroll or remove a Bluetooth peripheral in Co-op Bluetooth handoff mode.
+    pub(crate) fn commit_flow_toggle_bt_device(
+        &mut self,
+        address: &str,
+        name: &str,
+        enabled: bool,
+    ) -> StateEvents {
+        self.commit_flow("Co-op Bluetooth device", |flow| {
+            let mut parts = flow.clone().into_parts();
+            parts
+                .bt_devices
+                .retain(|d| !d.address.eq_ignore_ascii_case(address));
+            if enabled {
+                parts.bt_devices.push(FlowBluetoothDevice {
+                    address: address.to_owned(),
+                    name: name.to_owned(),
+                });
+            }
+            FlowConfig::try_from(parts)
+        })
+    }
+
+    /// Add a non-agent Bluetooth target (phone, tablet, computer, etc.) to Co-op.
+    pub(crate) fn commit_flow_add_bt_target(
+        &mut self,
+        name: FlowPeerName,
+        kind: BluetoothTargetKind,
+        address: Option<String>,
+        edge: Option<FlowEdge>,
+    ) -> StateEvents {
+        self.commit_flow("Co-op Bluetooth target", |flow| {
+            let mut parts = flow.clone().into_parts();
+            if let Some(edge) = edge {
+                parts.layout.retain(|l| l.edge != edge);
+                for target in &mut parts.bt_targets {
+                    if target.edge == Some(edge) {
+                        target.edge = None;
+                    }
+                }
+            }
+            parts.bt_targets.push(FlowBluetoothTarget {
+                name,
+                kind,
+                address,
+                edge,
+            });
+            FlowConfig::try_from(parts)
+        })
+    }
+
+    /// Assign or clear the screen edge for a Bluetooth target.
+    pub(crate) fn commit_flow_bt_target_edge(
+        &mut self,
+        name: &FlowPeerName,
+        edge: Option<FlowEdge>,
+    ) -> StateEvents {
+        self.commit_flow("Co-op Bluetooth target edge", |flow| {
+            let mut parts = flow.clone().into_parts();
+            if let Some(edge) = edge {
+                parts.layout.retain(|l| l.edge != edge);
+                for target in &mut parts.bt_targets {
+                    if &target.name != name && target.edge == Some(edge) {
+                        target.edge = None;
+                    }
+                }
+            }
+            if let Some(target) = parts.bt_targets.iter_mut().find(|t| &t.name == name) {
+                target.edge = edge;
+            }
+            FlowConfig::try_from(parts)
+        })
+    }
+
+    /// Remove a Bluetooth target from Co-op.
+    pub(crate) fn commit_flow_remove_bt_target(&mut self, name: &FlowPeerName) -> StateEvents {
+        self.commit_flow("Co-op Bluetooth target removal", |flow| {
+            let mut parts = flow.clone().into_parts();
+            parts.bt_targets.retain(|t| &t.name != name);
+            FlowConfig::try_from(parts)
+        })
+    }
+
+    /// OS-paired Bluetooth devices known to the agent.
+    pub(crate) fn coop_bluetooth_devices(&self) -> &[CoopBluetoothDevice] {
+        &self.agent.coop_bt_devices
+    }
+
+    /// Status message from the last Co-op Bluetooth operation.
+    pub(crate) fn coop_bluetooth_status(&self) -> Option<&str> {
+        self.agent.coop_bt_status.as_deref()
+    }
+
+    /// Ask the agent to refresh the list of OS-paired Bluetooth devices.
+    pub(crate) fn refresh_coop_bluetooth_devices(&mut self) -> StateEvents {
+        let _ = self.send_ipc(ListBluetoothDevices);
+        StateEvents::none()
+    }
+
+    /// Trigger a Bluetooth unpair/release handoff to `target_name`.
+    pub(crate) fn handoff_coop_bluetooth_devices(
+        &mut self,
+        target_name: String,
+        device_addresses: Vec<String>,
+        unpair: bool,
+    ) -> StateEvents {
+        self.agent.coop_bt_status = Some(format!("Switching Bluetooth devices to {target_name}…"));
+        let _ = self.send_ipc(HandoffBluetoothDevices {
+            target_name,
+            device_addresses,
+            unpair,
+        });
+        StateEvents::from(StateEvent::FlowChanged)
+    }
+
+    pub(crate) fn apply_coop_bluetooth_devices(
+        &mut self,
+        res: Result<Vec<CoopBluetoothDevice>, String>,
+    ) -> StateEvents {
+        match res {
+            Ok(devices) => {
+                self.agent.coop_bt_devices = devices;
+            }
+            Err(err) => {
+                self.agent.coop_bt_status = Some(err);
+            }
+        }
+        StateEvents::from(StateEvent::FlowChanged)
+    }
+
+    pub(crate) fn apply_coop_bluetooth_handoff(
+        &mut self,
+        res: Result<BluetoothHandoffOutcome, String>,
+    ) -> StateEvents {
+        self.agent.coop_bt_status = Some(match res {
+            Ok(outcome) if outcome.failed.is_empty() => format!(
+                "Released {} device(s) — ready to pair/connect on {}.",
+                outcome.released.len(),
+                outcome.target_name
+            ),
+            Ok(outcome) => {
+                let first_err = outcome
+                    .failed
+                    .first()
+                    .map_or("unknown error", |(_, e)| e.as_str());
+                format!(
+                    "Released {} device(s), {} failed ({first_err}).",
+                    outcome.released.len(),
+                    outcome.failed.len()
+                )
+            }
+            Err(err) => format!("Bluetooth handoff failed: {err}"),
+        });
+        let _ = self.send_ipc(ListBluetoothDevices);
+        StateEvents::from(StateEvent::FlowChanged)
     }
 
     fn commit_flow(

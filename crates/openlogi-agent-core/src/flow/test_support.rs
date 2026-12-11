@@ -62,6 +62,7 @@ pub(super) fn config_with_key(public_key: FlowPublicKey, devices: Vec<FlowDevice
         }],
         layout: Vec::new(),
         devices,
+        ..Default::default()
     })
     .expect("valid Flow config")
 }

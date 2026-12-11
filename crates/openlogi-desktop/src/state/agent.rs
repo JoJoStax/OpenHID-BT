@@ -30,6 +30,10 @@ pub(super) struct AgentSession {
     /// Why the agent did not take the last Flow pairing command, until the
     /// pairing phase moves on or another command is sent.
     pub(super) flow_pairing_refusal: Option<super::FlowPairingRefusal>,
+    /// OS-paired Bluetooth devices available for Co-op Bluetooth handoff.
+    pub(super) coop_bt_devices: Vec<openlogi_ipc::CoopBluetoothDevice>,
+    /// Status or error message from the last Co-op Bluetooth operation.
+    pub(super) coop_bt_status: Option<String>,
     last_ready_inventory: Vec<DeviceInventory>,
     #[cfg(all(target_os = "macos", debug_assertions))]
     monitor_events: std::collections::VecDeque<openlogi_ipc::MonitorEvent>,
@@ -44,6 +48,8 @@ impl Default for AgentSession {
             foreground: ForegroundApps::default(),
             flow: FlowStatus::default(),
             flow_pairing_refusal: None,
+            coop_bt_devices: Vec::new(),
+            coop_bt_status: None,
             last_ready_inventory: Vec::new(),
             #[cfg(all(target_os = "macos", debug_assertions))]
             monitor_events: std::collections::VecDeque::new(),

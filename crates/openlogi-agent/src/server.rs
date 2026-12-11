@@ -632,6 +632,48 @@ impl Agent for AgentServer {
     ) -> Result<(), ActionRingCommandError> {
         self.action_ring.unhover(session_id)
     }
+
+    async fn list_bluetooth_devices(
+        self,
+        _: Context,
+    ) -> Result<Vec<openlogi_ipc::CoopBluetoothDevice>, String> {
+        let devs = openlogi_hid::bluetooth_handoff::list_paired_bluetooth_devices().await?;
+        Ok(devs
+            .into_iter()
+            .map(|d| openlogi_ipc::CoopBluetoothDevice {
+                address: d.address,
+                name: d.name,
+                connected: d.connected,
+                paired: d.paired,
+            })
+            .collect())
+    }
+
+    async fn handoff_bluetooth_devices(
+        self,
+        _: Context,
+        target_name: String,
+        device_addresses: Vec<String>,
+        unpair: bool,
+    ) -> Result<openlogi_ipc::BluetoothHandoffOutcome, String> {
+        let mut released = Vec::new();
+        let mut failed = Vec::new();
+        for addr in device_addresses {
+            match openlogi_hid::bluetooth_handoff::release_bluetooth_device(&addr, unpair).await {
+                Ok(()) => released.push(addr),
+                Err(err) => failed.push((addr, err)),
+            }
+        }
+        Ok(openlogi_ipc::BluetoothHandoffOutcome {
+            target_name,
+            released,
+            failed,
+        })
+    }
+
+    async fn pair_bluetooth_device(self, _: Context, address: String) -> Result<(), String> {
+        openlogi_hid::bluetooth_handoff::pair_and_connect_bluetooth_device(&address).await
+    }
 }
 
 /// Run the action a ring session closed on, whether a click on the overlay

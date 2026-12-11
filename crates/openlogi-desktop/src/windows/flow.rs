@@ -12,29 +12,33 @@ mod pairing;
 mod tests;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Size, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px, rgb,
 };
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::{
-    Icon, IconName, Sizable as _,
-    button::Button,
+    Icon, IconName, Sizable as _, WindowExt as _,
+    button::{Button, ButtonGroup},
+    dialog::DialogButtonProps,
     h_flex,
+    input::{Input, InputState},
     radio::{Radio, RadioGroup},
     v_flex,
 };
-use openlogi_core::config::{FlowConfig, FlowEdge, FlowPeerName};
-use openlogi_ipc::FlowLinkState;
+use openlogi_core::config::{
+    BluetoothTargetKind, FlowBluetoothTarget, FlowConfig, FlowEdge, FlowPeerName, FlowSwitchMode,
+};
+use openlogi_ipc::{CoopBluetoothDevice, FlowLinkState};
 
 use crate::state::{
     AppState, FlowDeviceRow, FlowHealth, FlowHost, FlowIssue, FlowReadiness, StateEvent,
 };
 use crate::ui::components::Toggle;
-use crate::ui::theme::{self, Palette, Typography as _};
+use crate::ui::theme::{self, Palette, SelectableStyle as _, Typography as _};
 use crate::windows::{self, AuxWindow};
 
-/// Open the Flow window, or focus it when it is already open.
+/// Open the Co-op window, or focus it when it is already open.
 pub fn open(cx: &mut App) {
     windows::open_or_focus(
         |reg| &mut reg.flow,
@@ -57,6 +61,9 @@ struct FlowModel {
     readiness: FlowReadiness,
     devices: Vec<FlowDeviceRow>,
     peers: Vec<PeerModel>,
+    bt_targets: Vec<FlowBluetoothTarget>,
+    os_bt_devices: Vec<CoopBluetoothDevice>,
+    bt_status: Option<String>,
 }
 
 struct PeerModel {
@@ -89,23 +96,31 @@ impl FlowModel {
                     && readiness.routes.iter().any(|route| route.peer == peer.name),
             })
             .collect();
+        let bt_targets = config.bt_targets().to_vec();
         Self {
             devices: state.flow_devices(),
             config,
             readiness,
             peers,
+            bt_targets,
+            os_bt_devices: state.coop_bluetooth_devices().to_vec(),
+            bt_status: state.coop_bluetooth_status().map(str::to_owned),
         }
     }
 
     fn peer(&self, name: &FlowPeerName) -> Option<&PeerModel> {
         self.peers.iter().find(|peer| &peer.name == name)
     }
+
+    fn bt_target(&self, name: &FlowPeerName) -> Option<&FlowBluetoothTarget> {
+        self.bt_targets.iter().find(|target| &target.name == name)
+    }
 }
 
-/// Standalone Flow window root view.
+/// Standalone Co-op window root view.
 pub struct FlowView {
     focus_handle: FocusHandle,
-    /// The computer the inspector shows.
+    /// The computer or Bluetooth target the inspector shows.
     selected: FlowHost,
     /// The Add Computer dialog's form, while the dialog is open.
     pairing: Option<Entity<pairing::PairingForm>>,
@@ -120,6 +135,7 @@ impl FlowView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
+        AppState::apply(cx, AppState::refresh_coop_bluetooth_devices);
         let state_obs = cx.subscribe_in(
             &AppState::global(cx),
             window,
@@ -157,6 +173,72 @@ impl FlowView {
             cx.notify();
         }
     }
+
+    pub(super) fn open_add_bt_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. My iPhone"));
+        let kind_state = cx.new(|_| BluetoothTargetKind::Phone);
+        window.open_dialog(cx, move |dialog, _window, cx| {
+            let current_kind = *kind_state.read(cx);
+            let name_input_ok = name_input.clone();
+            let kind_ok = kind_state.clone();
+            dialog
+                .title(tr!("flow.add_bt_target_title"))
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_caption()
+                                .text_color(theme::palette(cx).text_muted)
+                                .child(tr!("flow.add_bt_target_hint")),
+                        )
+                        .child(Input::new(&name_input))
+                        .child(
+                            ButtonGroup::new("coop-bt-kind").outline().small().children(
+                                [
+                                    (BluetoothTargetKind::Phone, tr!("flow.bt_kind_phone")),
+                                    (BluetoothTargetKind::Tablet, tr!("flow.bt_kind_tablet")),
+                                    (BluetoothTargetKind::Computer, tr!("flow.bt_kind_computer")),
+                                    (BluetoothTargetKind::Other, tr!("flow.bt_kind_other")),
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(ix, (kind, label))| {
+                                    let selected = current_kind == kind;
+                                    let kind_state = kind_state.clone();
+                                    Button::new(SharedString::from(format!("coop-bt-kind-{ix}")))
+                                        .label(label)
+                                        .selected(selected)
+                                        .selected_segment(selected, cx)
+                                        .on_click(move |_, _, cx| {
+                                            kind_state.update(cx, |k, cx| {
+                                                *k = kind;
+                                                cx.notify();
+                                            });
+                                        })
+                                }),
+                            ),
+                        ),
+                )
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text(tr!("flow.add_bt_target_confirm"))
+                        .cancel_text(tr!("flow.pair_close"))
+                        .show_cancel(true),
+                )
+                .on_ok(move |_, _, cx| {
+                    let raw_name = name_input_ok.read(cx).value().trim().to_owned();
+                    let Ok(name) = FlowPeerName::new(raw_name) else {
+                        return false;
+                    };
+                    let kind = *kind_ok.read(cx);
+                    AppState::apply(cx, move |state| {
+                        state.commit_flow_add_bt_target(name, kind, None, None)
+                    });
+                    true
+                })
+        });
+    }
 }
 
 impl AuxWindow for FlowView {
@@ -170,11 +252,16 @@ impl Render for FlowView {
         theme::apply_ui_scale(window, cx);
         let pal = theme::palette(cx);
         let model = AppState::try_read(cx).map(FlowModel::read);
-        // A forgotten peer cannot stay selected.
-        if let (FlowHost::Peer(name), Some(model)) = (&self.selected, &model)
-            && model.peer(name).is_none()
-        {
-            self.selected = FlowHost::This;
+        // A forgotten peer or removed Bluetooth target cannot stay selected.
+        if let Some(model) = &model {
+            let missing = match &self.selected {
+                FlowHost::Peer(name) => model.peer(name).is_none(),
+                FlowHost::BtTarget(name) => model.bt_target(name).is_none(),
+                FlowHost::This => false,
+            };
+            if missing {
+                self.selected = FlowHost::This;
+            }
         }
 
         v_flex()
@@ -240,6 +327,40 @@ fn toolbar(model: &FlowModel, pal: Palette, cx: &Context<FlowView>) -> impl Into
                 .child(status_text(&model.readiness)),
         )
         .child(div().flex_1())
+        .child(
+            ButtonGroup::new("coop-mode").outline().small().children(
+                [
+                    (FlowSwitchMode::EasySwitch, tr!("flow.mode_easy_switch")),
+                    (FlowSwitchMode::Bluetooth, tr!("flow.mode_bluetooth")),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(ix, (mode, label))| {
+                    let selected = model.config.mode == mode;
+                    Button::new(SharedString::from(format!("coop-mode-{ix}")))
+                        .label(label)
+                        .selected(selected)
+                        .selected_segment(selected, cx)
+                        .on_click(move |_, _, cx| {
+                            AppState::apply(cx, move |state| {
+                                let ev = state.commit_flow_mode(mode);
+                                if mode == FlowSwitchMode::Bluetooth {
+                                    let _ = state.refresh_coop_bluetooth_devices();
+                                }
+                                ev
+                            });
+                        })
+                }),
+            ),
+        )
+        .child(
+            Button::new("coop-add-bt")
+                .outline()
+                .small()
+                .icon(Icon::empty().path("action-icons/bluetooth.svg"))
+                .label(tr!("flow.add_bt_target"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_add_bt_target(window, cx))),
+        )
         .child(
             Button::new("flow-add")
                 .outline()
@@ -466,11 +587,12 @@ fn channel_segment(
     let base = match host {
         FlowHost::This => "flow-self",
         FlowHost::Peer(_) => "flow-peer",
+        FlowHost::BtTarget(_) => "coop-bt",
     };
     let id = |suffix: &str| SharedString::from(format!("{base}-{}-{suffix}", device.key.as_str()));
     let off_label = match host {
         FlowHost::This => tr!("flow.channel_off_self"),
-        FlowHost::Peer(_) => tr!("flow.channel_off"),
+        FlowHost::Peer(_) | FlowHost::BtTarget(_) => tr!("flow.channel_off"),
     };
     let off = {
         let key = device.key.clone();

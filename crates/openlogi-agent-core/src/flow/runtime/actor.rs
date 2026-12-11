@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use openlogi_core::config::{FlowConfig, FlowEdge, FlowPeer, FlowPeerName, FlowPublicKey};
+use openlogi_core::config::{
+    FlowConfig, FlowEdge, FlowPeer, FlowPeerName, FlowPublicKey, FlowSwitchMode,
+};
 use openlogi_flow::frame::{Envelope, FrameKind, InboundRole};
 use openlogi_flow::generated as proto;
 use openlogi_flow::sas::PublicKey;
@@ -215,9 +217,10 @@ impl Actor {
         }
     }
 
-    /// Arm the edges whose peer is connected.
+    /// Arm the edges whose peer is connected, plus any Bluetooth-only targets
+    /// (phones/tablets) when Co-op is in Bluetooth mode.
     fn arm_pointer(&self) {
-        let sides = self
+        let peer_sides = self
             .config
             .layout()
             .iter()
@@ -227,17 +230,52 @@ impl Actor {
                     .any(|peer| peer.name == layout.peer && peer.link == LinkState::Connected)
             })
             .map(|layout| edge_side(layout.edge));
+        let bt_enabled =
+            self.config.mode == FlowSwitchMode::Bluetooth && !self.config.bt_devices().is_empty();
+        let bt_sides = self
+            .config
+            .bt_targets()
+            .iter()
+            .filter(|_| bt_enabled)
+            .filter_map(|target| target.edge.map(edge_side));
         self.pointer.configure(PointerSettings {
-            sides: ArmedSides::from_sides(sides),
+            sides: ArmedSides::from_sides(peer_sides.chain(bt_sides)),
             require_modifier: self.config.require_modifier,
         });
     }
 
-    /// Start handing the devices to the peer beyond the crossed edge. One
-    /// transfer runs at a time, in either direction.
+    /// Start handing the devices to the peer or Bluetooth target beyond the
+    /// crossed edge. One transfer runs at a time, in either direction.
     fn crossed(&mut self, crossing: &EdgeCrossing) {
         if self.outgoing.is_some() || self.ledger.deadline().is_some() {
-            debug!(?crossing.side, "Flow transfer in progress; crossing ignored");
+            debug!(?crossing.side, "Co-op transfer in progress; crossing ignored");
+            return;
+        }
+        if self.config.mode == FlowSwitchMode::Bluetooth
+            && !self.config.bt_devices().is_empty()
+            && let Some(target) = self
+                .config
+                .bt_targets()
+                .iter()
+                .find(|t| t.edge.map(edge_side) == Some(crossing.side))
+        {
+            let target_name = target.name.to_string();
+            let addrs: Vec<String> = self
+                .config
+                .bt_devices()
+                .iter()
+                .map(|d| d.address.clone())
+                .collect();
+            info!(target = %target_name, count = addrs.len(), "Co-op Bluetooth handoff to target");
+            tokio::spawn(async move {
+                for addr in addrs {
+                    if let Err(err) =
+                        openlogi_hid::bluetooth_handoff::release_bluetooth_device(&addr, true).await
+                    {
+                        warn!(%addr, %err, "Co-op Bluetooth release failed");
+                    }
+                }
+            });
             return;
         }
         let Some(peer) = self
@@ -253,9 +291,48 @@ impl Actor {
             .then(|| peer.handle.as_ref().and_then(PeerSessionHandle::connection))
             .flatten();
         let Some(connection) = connection else {
-            debug!(peer = %peer.name, "Flow peer not connected; crossing ignored");
+            debug!(peer = %peer.name, "Co-op peer not connected; crossing ignored");
             return;
         };
+        if self.config.mode == FlowSwitchMode::Bluetooth && !self.config.bt_devices().is_empty() {
+            let addrs: Vec<String> = self
+                .config
+                .bt_devices()
+                .iter()
+                .map(|d| d.address.clone())
+                .collect();
+            let transfer_id = sender::new_transfer_id();
+            let entry = entry_point(crossing);
+            let peer_name = peer.name.clone();
+            info!(
+                peer = %peer_name,
+                transfer = transfer_id,
+                bt_devices = addrs.len(),
+                "Co-op Bluetooth handoff to peer starting"
+            );
+            tokio::spawn(async move {
+                for addr in &addrs {
+                    if let Err(err) =
+                        openlogi_hid::bluetooth_handoff::release_bluetooth_device(addr, true).await
+                    {
+                        warn!(%addr, %err, "Co-op Bluetooth release failed");
+                    }
+                }
+                let req = proto::HandoffRequest {
+                    transfer_id,
+                    devices: Vec::new(),
+                    entry: Some(entry).into(),
+                    sent_at_ms: unix_millis(),
+                    bluetooth_mode: true,
+                    bluetooth_addresses: addrs,
+                    ..Default::default()
+                };
+                if let Ok(env) = message_envelope(FrameKind::HandoffRequest, &req) {
+                    let _ = connection.call(env).await;
+                }
+            });
+            return;
+        }
         let devices = self.devices.outgoing(&peer.name);
         if devices.is_empty() {
             debug!(peer = %peer.name, "no device to hand to the Flow peer");
@@ -352,6 +429,34 @@ impl Actor {
         peer: PublicKey,
         request: &proto::HandoffRequest,
     ) -> Result<Envelope, TransportError> {
+        if request.bluetooth_mode && !request.bluetooth_addresses.is_empty() && self.config.enabled
+        {
+            let addrs = request.bluetooth_addresses.clone();
+            let transfer_id = request.transfer_id;
+            info!(
+                transfer = transfer_id,
+                count = addrs.len(),
+                "Co-op Bluetooth incoming handoff"
+            );
+            tokio::spawn(async move {
+                for addr in addrs {
+                    if let Err(err) =
+                        openlogi_hid::bluetooth_handoff::pair_and_connect_bluetooth_device(&addr)
+                            .await
+                    {
+                        warn!(%addr, %err, "Co-op Bluetooth pair/connect failed");
+                    }
+                }
+            });
+            return message_envelope(
+                FrameKind::HandoffAccept,
+                &proto::HandoffAccept {
+                    transfer_id,
+                    arm_timeout_ms: 5_000,
+                    ..Default::default()
+                },
+            );
+        }
         let decision = self.ledger.arm(
             peer,
             request,

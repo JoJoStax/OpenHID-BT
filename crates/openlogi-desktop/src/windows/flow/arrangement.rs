@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui_kit::base::Button as BaseButton;
 use gpui_kit::component::{
-    Icon, Sizable as _,
+    Icon, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -84,10 +84,23 @@ pub(super) fn canvas(
         .iter()
         .flat_map(|peer| peer.edges.iter().map(move |edge| (peer, *edge)))
         .collect();
+    let placed_bt: Vec<(&openlogi_core::config::FlowBluetoothTarget, FlowEdge)> = model
+        .bt_targets
+        .iter()
+        .filter_map(|target| target.edge.map(|edge| (target, edge)))
+        .collect();
+    let bt_armed = model.config.enabled
+        && model.config.mode == openlogi_core::config::FlowSwitchMode::Bluetooth
+        && !model.config.bt_devices().is_empty();
     let unplaced: Vec<&PeerModel> = model
         .peers
         .iter()
         .filter(|peer| peer.edges.is_empty())
+        .collect();
+    let unplaced_bt: Vec<&openlogi_core::config::FlowBluetoothTarget> = model
+        .bt_targets
+        .iter()
+        .filter(|target| target.edge.is_none())
         .collect();
     let mut grid = div()
         .relative()
@@ -98,24 +111,35 @@ pub(super) fn canvas(
             placed
                 .iter()
                 .map(|(peer, edge)| edge_bar(*edge, peer.armed, pal)),
+        )
+        .children(
+            placed_bt
+                .iter()
+                .map(|(_, edge)| edge_bar(*edge, bt_armed, pal)),
         );
     grid = grid.child(this_tile(*selected == FlowHost::This, pal, cx));
     for (peer, edge) in &placed {
         grid = grid.child(peer_tile(peer, *edge, selected, pal, cx));
+    }
+    for (target, edge) in &placed_bt {
+        grid = grid.child(bt_target_tile(target, *edge, selected, pal, cx));
     }
     if dragging {
         for edge in EDGES {
             grid = grid.child(drop_slot(edge, pal, cx));
         }
     }
-    if model.peers.is_empty() {
+    if model.peers.is_empty() && model.bt_targets.is_empty() {
         grid = grid.child(empty_state(pal, cx));
     }
 
-    let chips: Vec<_> = unplaced
+    let mut chips: Vec<gpui::AnyElement> = unplaced
         .iter()
-        .map(|peer| tray_chip(peer, selected, pal, cx))
+        .map(|peer| tray_chip(peer, selected, pal, cx).into_any_element())
         .collect();
+    for target in &unplaced_bt {
+        chips.push(bt_tray_chip(target, selected, pal, cx).into_any_element());
+    }
 
     v_flex()
         .id("flow-arrangement")
@@ -134,14 +158,22 @@ pub(super) fn canvas(
                 "down" => FlowEdge::Bottom,
                 _ => return,
             };
-            let FlowHost::Peer(peer) = this.selected.clone() else {
-                return;
-            };
-            cx.stop_propagation();
-            AppState::apply(cx, |state| state.commit_flow_edge(&peer, edge));
+            match this.selected.clone() {
+                FlowHost::Peer(peer) => {
+                    cx.stop_propagation();
+                    AppState::apply(cx, |state| state.commit_flow_edge(&peer, edge));
+                }
+                FlowHost::BtTarget(name) => {
+                    cx.stop_propagation();
+                    AppState::apply(cx, |state| {
+                        state.commit_flow_bt_target_edge(&name, Some(edge))
+                    });
+                }
+                FlowHost::This => {}
+            }
         }))
         .child(grid)
-        .when(!unplaced.is_empty(), |this| {
+        .when(!unplaced.is_empty() || !unplaced_bt.is_empty(), |this| {
             this.child(
                 v_flex()
                     .items_center()
@@ -429,5 +461,55 @@ fn drop_slot(edge: FlowEdge, pal: Palette, cx: &Context<FlowView>) -> gpui::Stat
         .on_drop(cx.listener(move |_, dragged: &DraggedPeer, _, cx| {
             let peer = dragged.name.clone();
             AppState::apply(cx, |state| state.commit_flow_edge(&peer, edge));
+        }))
+}
+
+fn bt_target_tile(
+    target: &openlogi_core::config::FlowBluetoothTarget,
+    edge: FlowEdge,
+    selected: &FlowHost,
+    pal: Palette,
+    cx: &Context<FlowView>,
+) -> BaseButton {
+    let is_selected = matches!(selected, FlowHost::BtTarget(name) if name == &target.name);
+    let name = target.name.clone();
+    let name_str = SharedString::from(target.name.to_string());
+    let id = SharedString::from(format!("coop-bt-tile-{}-{edge:?}", target.name));
+    tile_frame(id, name_str.clone(), Some(edge), pal)
+        .selected(is_selected)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.select(FlowHost::BtTarget(name.clone()), cx);
+        }))
+        .child(
+            screen(pal, false, is_selected, false).child(
+                Icon::empty()
+                    .path("action-icons/bluetooth.svg")
+                    .size_5()
+                    .text_color(theme::accent()),
+            ),
+        )
+        .child(div().px_1().text_caption().truncate().child(name_str))
+}
+
+fn bt_tray_chip(
+    target: &openlogi_core::config::FlowBluetoothTarget,
+    selected: &FlowHost,
+    pal: Palette,
+    cx: &Context<FlowView>,
+) -> Button {
+    let is_selected = matches!(selected, FlowHost::BtTarget(name) if name == &target.name);
+    let name = target.name.clone();
+    let label = SharedString::from(target.name.to_string());
+    Button::new(SharedString::from(format!("coop-bt-tray-{}", target.name)))
+        .outline()
+        .small()
+        .icon(Icon::empty().path("action-icons/bluetooth.svg"))
+        .label(label)
+        .selected(is_selected)
+        .when(is_selected, |b| {
+            b.border_color(theme::accent()).bg(pal.panel)
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.select(FlowHost::BtTarget(name.clone()), cx);
         }))
 }

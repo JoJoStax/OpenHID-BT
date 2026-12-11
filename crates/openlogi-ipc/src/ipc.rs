@@ -190,7 +190,9 @@ pub use succession::Identity;
 /// v47: `StandaloneDevice::battery` appended so Bluetooth headsets report
 ///      live battery readings over IPC; `NoticeKind::BluetoothConnected`
 ///      appended for the overlay's Bluetooth device popup with battery and
-///      active A2DP codec.
+///      active A2DP codec. `Agent::{list_bluetooth_devices,
+///      handoff_bluetooth_devices, pair_bluetooth_device}` appended for
+///      Co-op Bluetooth handoff mode (extending to phones/tablets).
 pub const PROTOCOL_VERSION: u32 = 47;
 
 /// Environment variable through which the agent hands a supervised helper the
@@ -1242,4 +1244,41 @@ pub trait Agent {
     /// held trigger cancels instead of choosing the slot last reported by
     /// [`Agent::action_ring_hover`].
     async fn action_ring_unhover(session_id: u64) -> Result<(), ActionRingCommandError>;
+
+    /// Lists OS-paired Bluetooth devices for Co-op Bluetooth handoff mode.
+    async fn list_bluetooth_devices() -> Result<Vec<CoopBluetoothDevice>, String>;
+    /// Disconnects and (when `unpair` is true) unpairs the given Bluetooth
+    /// devices from this computer so they can pair/connect to `target_name`
+    /// (another computer, phone, or tablet).
+    async fn handoff_bluetooth_devices(
+        target_name: String,
+        device_addresses: Vec<String>,
+        unpair: bool,
+    ) -> Result<BluetoothHandoffOutcome, String>;
+    /// Pairs (if needed) and connects a Bluetooth device on this computer.
+    async fn pair_bluetooth_device(address: String) -> Result<(), String>;
+}
+
+/// An OS-paired Bluetooth peripheral available for Co-op Bluetooth handoff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoopBluetoothDevice {
+    /// Bluetooth MAC address (e.g., `AA:BB:CC:DD:EE:FF`).
+    pub address: String,
+    /// Human-readable device name.
+    pub name: String,
+    /// Whether the device is currently connected to this host.
+    pub connected: bool,
+    /// Whether the device is paired with this host.
+    pub paired: bool,
+}
+
+/// Result of a Co-op Bluetooth handoff operation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BluetoothHandoffOutcome {
+    /// Target device name (computer, phone, or tablet).
+    pub target_name: String,
+    /// Bluetooth addresses that were successfully released/unpaired.
+    pub released: Vec<String>,
+    /// Per-device errors for any address that failed.
+    pub failed: Vec<(String, String)>,
 }

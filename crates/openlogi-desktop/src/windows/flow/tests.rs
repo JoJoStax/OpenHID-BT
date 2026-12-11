@@ -56,6 +56,7 @@ fn config() -> Config {
             peer: name("Work PC"),
         }],
         devices: Vec::new(),
+        ..Default::default()
     })
     .unwrap();
     config

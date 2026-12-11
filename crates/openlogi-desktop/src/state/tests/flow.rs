@@ -66,6 +66,7 @@ fn config(devices: Vec<FlowDevice>) -> FlowConfig {
             },
         ],
         devices,
+        ..Default::default()
     })
     .unwrap()
 }
@@ -450,6 +451,7 @@ fn a_computer_the_agent_paired_is_adopted_before_the_next_save() {
         }],
         layout: Vec::new(),
         devices: Vec::new(),
+        ..Default::default()
     })
     .unwrap();
     agent_file.save(&saved).unwrap();

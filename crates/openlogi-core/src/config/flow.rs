@@ -252,12 +252,66 @@ impl From<FlowHostSlot> for u8 {
     }
 }
 
-/// Cross-machine Flow settings.
+/// How Co-op switches peripherals between hosts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowSwitchMode {
+    /// Logitech HID++ `0x1814 ChangeHost` channel switching between computers.
+    #[default]
+    EasySwitch,
+    /// OS Bluetooth disconnect/unpair from this host and pair/connect to the
+    /// target computer, phone, or tablet.
+    Bluetooth,
+}
+
+/// Kind of Bluetooth-only Co-op target (such as a phone or tablet).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BluetoothTargetKind {
+    /// A smartphone (iOS / Android).
+    #[default]
+    Phone,
+    /// A tablet (iPad / Android tablet).
+    Tablet,
+    /// Another computer without the Co-op network agent.
+    Computer,
+    /// Any other Bluetooth host.
+    Other,
+}
+
+/// A non-agent Bluetooth target (e.g., phone or tablet) in Co-op.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowBluetoothTarget {
+    /// User-visible name of the target device (e.g., `"My iPhone"`).
+    pub name: FlowPeerName,
+    /// What kind of target device this is.
+    #[serde(default)]
+    pub kind: BluetoothTargetKind,
+    /// Optional Bluetooth MAC address of the target host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Optional screen edge that triggers a Bluetooth handoff to this target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<FlowEdge>,
+}
+
+/// A Bluetooth peripheral enrolled in Co-op Bluetooth handoff mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowBluetoothDevice {
+    /// Bluetooth MAC address (e.g., `AA:BB:CC:DD:EE:FF`).
+    pub address: String,
+    /// Human-readable device name shown in the Co-op UI.
+    pub name: String,
+}
+
+/// Cross-machine Co-op (formerly Flow) settings.
 ///
 /// This is persisted configuration only. Discovery, transport, and device
 /// handoff live outside `openlogi-core`. Every value upholds:
 ///
-/// - peer names and public keys are unique;
+/// - peer and Bluetooth-target names, as well as peer public keys, are unique;
 /// - each layout entry names a configured peer, and each edge appears once;
 /// - device keys are unique physical-device keys;
 /// - each device has a `self` slot, maps only configured peers, and uses each
@@ -267,14 +321,18 @@ impl From<FlowHostSlot> for u8 {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "FlowConfigParts", into = "FlowConfigParts")]
 pub struct FlowConfig {
-    /// Whether Flow handoff is enabled. Carries no invariant.
+    /// Whether Co-op handoff is enabled. Carries no invariant.
     pub enabled: bool,
     /// Whether the Control modifier must be held while crossing a configured
     /// screen edge. Carries no invariant.
     pub require_modifier: bool,
+    /// Whether Co-op uses Logitech Easy-Switch or OS Bluetooth unpair/pair.
+    pub mode: FlowSwitchMode,
     peers: Vec<FlowPeer>,
     layout: Vec<FlowLayout>,
     devices: Vec<FlowDevice>,
+    bt_targets: Vec<FlowBluetoothTarget>,
+    bt_devices: Vec<FlowBluetoothDevice>,
 }
 
 impl FlowConfig {
@@ -303,10 +361,30 @@ impl FlowConfig {
         &self.layout
     }
 
-    /// Devices that participate in Flow and their Easy-Switch slots.
+    /// Devices that participate in Easy-Switch Co-op and their slots.
     #[must_use]
     pub fn devices(&self) -> &[FlowDevice] {
         &self.devices
+    }
+
+    /// Non-agent Bluetooth targets (phones, tablets, other hosts).
+    #[must_use]
+    pub fn bt_targets(&self) -> &[FlowBluetoothTarget] {
+        &self.bt_targets
+    }
+
+    /// Looks up a Bluetooth target by name.
+    #[must_use]
+    pub fn bt_target(&self, name: &str) -> Option<&FlowBluetoothTarget> {
+        self.bt_targets
+            .iter()
+            .find(|target| target.name.as_str() == name)
+    }
+
+    /// Bluetooth peripherals enrolled in Co-op Bluetooth handoff mode.
+    #[must_use]
+    pub fn bt_devices(&self) -> &[FlowBluetoothDevice] {
+        &self.bt_devices
     }
 
     /// Returns the unvalidated parts for editing.
@@ -315,9 +393,12 @@ impl FlowConfig {
         FlowConfigParts {
             enabled: self.enabled,
             require_modifier: self.require_modifier,
+            mode: self.mode,
             peers: self.peers,
             layout: self.layout,
             devices: self.devices,
+            bt_targets: self.bt_targets,
+            bt_devices: self.bt_devices,
         }
     }
 }
@@ -330,9 +411,12 @@ impl TryFrom<FlowConfigParts> for FlowConfig {
         Ok(Self {
             enabled: parts.enabled,
             require_modifier: parts.require_modifier,
+            mode: parts.mode,
             peers: parts.peers,
             layout: parts.layout,
             devices: parts.devices,
+            bt_targets: parts.bt_targets,
+            bt_devices: parts.bt_devices,
         })
     }
 }
@@ -354,6 +438,12 @@ fn validate(parts: &FlowConfigParts) -> Result<(), FlowConfigError> {
             return Err(FlowConfigError::DuplicatePeerKey(peer.public_key));
         }
     }
+    let mut all_names = names.clone();
+    for target in &parts.bt_targets {
+        if !all_names.insert(target.name.as_str()) {
+            return Err(FlowConfigError::DuplicatePeerName(target.name.clone()));
+        }
+    }
     let mut edges = BTreeSet::new();
     for placement in &parts.layout {
         if !names.contains(placement.peer.as_str()) {
@@ -361,6 +451,13 @@ fn validate(parts: &FlowConfigParts) -> Result<(), FlowConfigError> {
         }
         if !edges.insert(placement.edge) {
             return Err(FlowConfigError::DuplicateLayoutEdge(placement.edge));
+        }
+    }
+    for target in &parts.bt_targets {
+        if let Some(edge) = target.edge
+            && !edges.insert(edge)
+        {
+            return Err(FlowConfigError::DuplicateLayoutEdge(edge));
         }
     }
     let mut devices = BTreeSet::new();
@@ -390,22 +487,31 @@ fn validate(parts: &FlowConfigParts) -> Result<(), FlowConfigError> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FlowConfigParts {
-    /// Whether Flow handoff is enabled.
+    /// Whether Co-op handoff is enabled.
     #[serde(default)]
     pub enabled: bool,
     /// Whether the Control modifier must be held while crossing a configured
     /// screen edge.
     #[serde(default)]
     pub require_modifier: bool,
+    /// Handoff mode: Logitech Easy-Switch or OS Bluetooth unpair/pair.
+    #[serde(default)]
+    pub mode: FlowSwitchMode,
     /// Trusted peer machines.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub peers: Vec<FlowPeer>,
     /// Mappings from this machine's screen edges to peers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layout: Vec<FlowLayout>,
-    /// Devices that participate in Flow and their Easy-Switch slots.
+    /// Devices that participate in Easy-Switch Co-op and their slots.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<FlowDevice>,
+    /// Non-agent Bluetooth targets (phones, tablets, other hosts).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bt_targets: Vec<FlowBluetoothTarget>,
+    /// Bluetooth peripherals enrolled in Co-op Bluetooth handoff mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bt_devices: Vec<FlowBluetoothDevice>,
 }
 
 /// One trusted Flow peer and its optional manual address hints.
